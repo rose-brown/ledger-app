@@ -3,7 +3,7 @@ import { GOOGLE_CLIENT_ID } from './config.js';
 import { CATS, DEFAULT_PAYS, balance, check } from './src/ledger.js';
 import { normalize, chatPrompt, parseAnswer } from './src/receipt.js';
 import { rangeEnd, monthSpend, dayEntries, hasSame } from './src/sheet.js';
-import { saveReceipt, TX, IS_CELL } from './src/save.js';
+import { saveReceipt, saveMany, TX, IS_CELL } from './src/save.js';
 import { tossPrompt, normalizeToss, tossDraft, payKey } from './src/toss.js';
 import { recognize } from './src/claude.js';
 import { initGoogle, getToken, signedIn, sheets } from './src/google.js';
@@ -308,12 +308,15 @@ async function saveList() {
   U.saving = true; U.error = ''; updateListFoot();
   try {
     await getToken();
-    for (const x of U.list.filter(x => x.on && !x.done)) {
-      const r = await saveReceipt({ draft: tossDraft(x), clientId: x.id, sheets, store: txStore, yearIds: S.years, pays: S.pays });
-      if (!r.ok) throw new Error(`${x.merchant}: ${r.error === 'INVALID' ? r.detail.map(e => errText(e)).join(' ') : errText(r.error, r.detail)}`);
-      x.done = true;
+    const todo = U.list.filter(x => x.on && !x.done);
+    const r = await saveMany({ items: todo.map(x => ({ draft: tossDraft(x), clientId: x.id })), sheets, store: txStore, yearIds: S.years, pays: S.pays });
+    todo.forEach(x => { if (r.saved.includes(x.id)) x.done = true; });
+    if (!r.ok) {
+      const x = U.list.find(x => x.id === r.id);
+      throw new Error(`${x ? x.merchant + ': ' : ''}${r.error === 'INVALID' ? r.detail.map(e => errText(e)).join(' ') : errText(r.error, r.detail)}`);
     }
   } catch (e) {
+    U.list.forEach(x => { if (txStore.get(x.id)?.status === 'done') x.done = true; }); // 쓰기 뒤에 끊겼어도 끝난 건은 표시
     U.saving = false; U.error = `저장하지 못했어요 — ${e.message}. 다시 누르면 남은 건만 이어서 저장해요.`; render(); window.scrollTo(0, 0); return;
   }
   const done = U.list.filter(x => x.done), d = done[0].date;

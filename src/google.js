@@ -53,11 +53,24 @@ export function getToken(force = false) {
 
 export function signedIn() { return !!saved(); }
 
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// 401은 토큰을 새로 받아 한 번 다시. 429(분당 한도)와 네트워크 끊김은 2·5·15초 뒤 다시.
+// 네트워크 끊김은 실행 여부를 모르므로 POST(시트 추가)는 다시 보내지 않는다.
 async function call(url, init = {}) {
-  for (let i = 0; i < 2; i++) {
-    const token = await getToken(i > 0);
-    const res = await fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${token}` } });
-    if (res.status === 401 && i === 0) continue;
+  const waits = [2000, 5000, 15000], post = init.method === 'POST';
+  let force = false, reauthed = false;
+  for (;;) {
+    const token = await getToken(force); force = false;
+    let res;
+    try {
+      res = await fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${token}` } });
+    } catch (e) {
+      if (post || !waits.length) throw e;
+      await sleep(waits.shift()); continue;
+    }
+    if (res.status === 401 && !reauthed) { reauthed = true; force = true; continue; }
+    if (res.status === 429 && waits.length) { await sleep(waits.shift()); continue; }
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(`Sheets ${res.status}: ${body?.error?.message || ''}`);
     return body;
