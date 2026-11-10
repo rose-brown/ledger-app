@@ -89,3 +89,30 @@ test('chatPrompt: rules + every schema key', () => {
   assert.ok(p.startsWith(receiptPrompt(CATS)));
   for (const k of ['not_receipt', 'merchant', 'date', 'payment', 'items', 'coupon', 'total', 'discount', 'category', 'unsure']) assert.match(p, new RegExp(`"${k}"`));
 });
+
+const MART = total => ({
+  not_receipt: false, merchant: '롯데마트', date: '2026-10-19', payment: '삼성카드', coupon: 0, total,
+  items: [
+    { name: '바나나', amount: 3990, discount: 0, category: '식비', unsure: false },
+    { name: '고시히카리', amount: 7490, discount: 749, category: '식비', unsure: false },
+    { name: '표고버섯', amount: 5490, discount: 1373, category: '식비', unsure: false },
+  ],
+}); // 품목 합 − 할인 = 14,848
+
+test('round diff: 단수할인 8원 → coupon 8, balanced', () => {
+  const d = normalize(MART(14840), CTX).draft;
+  assert.equal(d.coupon, 8); assert.equal(balance(d).diff, 0);
+});
+test('round diff: diff 0 unchanged', () => { assert.equal(normalize(MART(14848), CTX).draft.coupon, 0); });
+test('round diff: diff 100 adjusted, 101 not', () => {
+  assert.equal(normalize(MART(14748), CTX).draft.coupon, 100);
+  assert.equal(normalize(MART(14747), CTX).draft.coupon, 0);
+});
+test('round diff: negative diff and total 0 not adjusted', () => {
+  assert.equal(normalize(MART(14850), CTX).draft.coupon, 0);
+  assert.equal(normalize(MART(0), CTX).draft.coupon, 0);
+});
+test('round diff: adds to an existing coupon', () => {
+  const d = normalize({ ...MART(13840), coupon: 1000 }, CTX).draft;
+  assert.equal(d.coupon, 1008); assert.equal(balance(d).diff, 0);
+});

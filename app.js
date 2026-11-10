@@ -1,12 +1,13 @@
 // 화면: 캘린더(첫 화면) · 손익 · 영수증 확인 · 설정. 캘린더·손익·설정은 하단 탭으로 오간다.
 import { GOOGLE_CLIENT_ID } from './config.js';
 import { CATS, DEFAULT_PAYS, balance, check } from './src/ledger.js';
-import { normalize, chatPrompt, parseAnswer } from './src/receipt.js';
-import { rangeEnd, monthSpend, dayEntries, hasSame } from './src/sheet.js';
+import { normalize, chatPrompt, parseAnswer, receiptPrompt, receiptSchema } from './src/receipt.js';
+import { rangeEnd, monthSpend, dayEntries, hasSame, dupFlags } from './src/sheet.js';
 import { saveReceipt, saveMany, TX, IS_CELL } from './src/save.js';
-import { tossPrompt, normalizeToss, tossDraft, payKey } from './src/toss.js';
+import { tossPrompt, tossSchema, normalizeToss, tossDraft, payKey } from './src/toss.js';
 import { recognize } from './src/claude.js';
-import { initGoogle, getToken, signedIn, sheets } from './src/google.js';
+import { recognize as geminiRecognize } from './src/gemini.js';
+import { initGoogle, getToken, signedIn, sheets, onRetryNotice } from './src/google.js';
 import { IS_RANGE, parseStatement, visible } from './src/statement.js';
 import { BUDGET_SHEET, BUDGET_RANGE, DEFAULT_BUDGET, parseBudget, budgetValues, budgetMonth } from './src/budget.js';
 
@@ -18,6 +19,8 @@ const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; 
 const keep = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 let S = load('ledger.settings', { apiKey: '', years: {}, pays: DEFAULT_PAYS });
 S.payMap ||= {}; // 토스 결제수단 표기 → 시트 계정 (한 번 고르면 기억)
+S.geminiKey ||= ''; // 이 기능 이전에 저장된 설정에는 없다
+const hasKey = () => !!(S.geminiKey || S.apiKey);
 const txStore = {
   get: id => load('ledger.tx', {})[id],
   set: (id, rec) => { const m = load('ledger.tx', {}); m[id] = rec; keep('ledger.tx', m); },
@@ -48,11 +51,12 @@ const U = { screen: 'cal', y: 0, m: 0, d: 0, rows: {}, is: {}, budget: {}, sview
 const ready = () => GOOGLE_CLIENT_ID && Object.keys(S.years).length;
 
 // ---------- 시트 읽기 ----------
+const yearEnd = {}; // 연도 파일의 Income Statement 범위 끝: 거의 안 바뀌어서 기억한다
 async function loadYear(y, force = false) {
   if (!S.years[y]) return null;
   if (U.rows[y] && !force) return U.rows[y];
   const id = S.years[y];
-  const end = rangeEnd(await sheets.getFormula(id, IS_CELL)) || 12074;
+  const end = yearEnd[y] ||= rangeEnd(await sheets.getFormula(id, IS_CELL)) || 12074;
   U.rows[y] = await sheets.getValues(id, `${TX}!A1:G${end}`);
   return U.rows[y];
 }
@@ -185,8 +189,8 @@ function stmtYear(st) {
 function calView() {
   const head = `<div class="bar"><button class="ib" data-act="prev" aria-label="이전 달">‹</button>
     <span class="t">${U.y}년 ${U.m}월</span><button class="ib" data-act="next" aria-label="다음 달">›</button>
-    <span class="r"><button class="ib" data-act="reload" aria-label="새로고침">↻</button><button class="ib" data-act="settings" aria-label="설정">⚙</button></span></div>`;
-  const fab = `<button class="fab" data-act="shoot">${S.apiKey ? '📷 영수증 찍기' : '🧾 영수증·토스 넣기'}</button>`;
+    <span class="r">${S.geminiKey ? '<button class="ib" data-act="shootToss" aria-label="토스 캡처">📱</button>' : ''}<button class="ib" data-act="reload" aria-label="새로고침">↻</button><button class="ib" data-act="settings" aria-label="설정">⚙</button></span></div>`;
+  const fab = `<button class="fab" data-act="shoot">${hasKey() ? '📷 영수증 찍기' : '🧾 영수증·토스 넣기'}</button>`;
   if (!ready()) return head + `<div class="pad"><div class="msg warn">처음 쓰려면 설정이 필요해요.</div><button class="btn p" data-act="settings">설정 열기</button></div>`;
   if (!S.years[U.y]) return head + `<div class="pad"><div class="msg warn">${U.y}년 시트가 연결돼 있지 않아요.</div><button class="btn" data-act="settings">설정에서 추가</button></div>` + fab;
   if (!signedIn()) return head + `<div class="pad"><p class="mut">시트를 보려면 Google 로그인이 필요해요.</p><button class="btn p" data-act="login">Google 로그인</button></div>` + fab;
@@ -276,8 +280,9 @@ const txBad = x => x.on && !x.done && check(tossDraft(x), S.pays).length > 0;
 
 function listView() {
   const opt = (list, v) => `<option value="">선택</option>` + list.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  const flags = dupFlags(U.list, U.rows);
   const items = U.list.map((x, i) => {
-    const rows = U.rows[+x.date.slice(0, 4)], dup = !x.done && rows && x.pay && hasSame(rows, tossDraft(x));
+    const dup = flags[i];
     return `<div class="item ${txBad(x) ? 'unsure' : ''}">
       <div class="row"><input type="checkbox" data-tx="${i}" data-k="on" ${x.on ? 'checked' : ''} ${x.done ? 'disabled' : ''} aria-label="저장할 거래" style="flex:none;width:22px;min-height:22px">
         <input data-tx="${i}" data-k="merchant" value="${esc(x.merchant)}" aria-label="가맹점">
@@ -289,7 +294,7 @@ function listView() {
     </div>`;
   }).join('');
   return `<div class="bar"><button class="ib" data-act="cancel" aria-label="닫기">✕</button><span class="t">토스 내역 확인</span></div><div class="pad">
-    ${U.error ? `<div class="msg warn">${esc(U.error)}</div>` : ''}
+    ${U.error ? `<div class="msg warn">${esc(U.error)}</div>` : ''}${U.listNote ? `<div class="msg warn">${esc(U.listNote)}</div>` : ''}
     <p class="sm mut">입금·내 계좌 간 이체는 체크가 빠져 있어요. 결제수단은 한 번 고르면 다음부터 자동으로 채워져요.</p>${items}</div>
   <div class="foot"><div id="status"></div><button class="btn p" data-act="saveList" id="saveBtn">저장</button></div>`;
 }
@@ -301,24 +306,37 @@ function updateListFoot() {
   box.innerHTML = `<div class="sum sm"><span class="mut">${on.length}건 선택</span><b class="num">${fmt(on.reduce((a, x) => a + x.amount, 0))}원</b></div>` +
     (bad ? `<div class="sm" style="color:var(--neg-fg)">노란 테두리 ${bad}건의 날짜·금액·카테고리·결제수단을 확인해 주세요.</div>` : '');
   btn.disabled = !on.length || bad > 0 || !!U.saving;
-  btn.textContent = U.saving ? '저장 중…' : `체크한 ${on.length}건 저장`;
+  btn.textContent = U.saving ? (U.savePhase || '저장 중…') : `체크한 ${on.length}건 저장`;
 }
 
+const PHASE = { recover: '이전 저장 확인 중…', range: '시트 범위 확인 중…', read: '시트 읽는 중…', write: '시트에 쓰는 중…' };
+
 async function saveList() {
-  U.saving = true; U.error = ''; updateListFoot();
+  U.saving = true; U.error = ''; U.savePhase = '로그인 확인 중…'; updateListFoot();
   try {
     await getToken();
     const todo = U.list.filter(x => x.on && !x.done);
-    const r = await saveMany({ items: todo.map(x => ({ draft: tossDraft(x), clientId: x.id })), sheets, store: txStore, yearIds: S.years, pays: S.pays });
+    // 목록을 열 때 시트를 못 읽었으면 여기서 읽는다. 시트에 이미 있는 거래가 체크돼 있으면 풀고 멈춘다.
+    const ys = [...new Set(todo.map(x => +x.date.slice(0, 4)))].filter(y => S.years[y] && !U.rows[y]);
+    if (ys.length) { U.savePhase = '시트 확인 중…'; updateListFoot(); await Promise.all(ys.map(y => loadYear(y))); }
+    const dups = uncheckDups();
+    if (dups) {
+      U.saving = false; U.savePhase = '';
+      U.listNote = `시트에 이미 있는 거래 ${dups}건의 체크를 풀었어요. 확인하고 다시 눌러 주세요.`;
+      render(); window.scrollTo(0, 0); return;
+    }
+    const r = await saveMany({ items: todo.map(x => ({ draft: tossDraft(x), clientId: x.id })), sheets, store: txStore, yearIds: S.years, pays: S.pays,
+      onPhase: p => { U.savePhase = PHASE[p] || ''; updateListFoot(); } });
     todo.forEach(x => { if (r.saved.includes(x.id)) x.done = true; });
     if (!r.ok) {
       const x = U.list.find(x => x.id === r.id);
       throw new Error(`${x ? x.merchant + ': ' : ''}${r.error === 'INVALID' ? r.detail.map(e => errText(e)).join(' ') : errText(r.error, r.detail)}`);
     }
   } catch (e) {
-    U.list.forEach(x => { if (txStore.get(x.id)?.status === 'done') x.done = true; }); // 쓰기 뒤에 끊겼어도 끝난 건은 표시
-    U.saving = false; U.error = `저장하지 못했어요 — ${e.message}. 다시 누르면 남은 건만 이어서 저장해요.`; render(); window.scrollTo(0, 0); return;
+    U.list.forEach(x => { if (txStore.get(x.id)?.status === 'done') x.done = true; }); // 쓰기 뒤에 끊겨도 끝난 건은 표시
+    U.saving = false; U.savePhase = ''; U.error = `저장하지 못했어요 — ${e.message}. 다시 누르면 남은 건만 이어서 저장해요.`; render(); window.scrollTo(0, 0); return;
   }
+  U.savePhase = '';
   const done = U.list.filter(x => x.done), d = done[0].date;
   U.y = +d.slice(0, 4); U.m = +d.slice(5, 7); U.d = +d.slice(8, 10);
   U.note = `토스 내역 ${done.length}건을 저장했어요.`;
@@ -334,6 +352,9 @@ function settingsView() {
     <h2>Google 계정</h2>
     <p class="sm mut">${signedIn() ? '로그인돼 있어요.' : '로그인 전이에요.'}</p>
     <button class="btn" data-act="login" ${GOOGLE_CLIENT_ID ? '' : 'disabled'}>Google 로그인</button>
+    <h2>Gemini API 키 (선택)</h2>
+    <p class="sm mut">넣으면 영수증 사진과 토스 캡처(📱)를 바로 읽어요. 이 휴대폰 브라우저에만 저장돼요. 무료 등급은 입력한 사진이 Google 제품 개선에 쓰일 수 있어요.</p>
+    <input type="password" id="geminiKey" value="${esc(S.geminiKey)}" placeholder="AIza..." autocomplete="off">
     <h2>Claude API 키 (선택)</h2>
     <p class="sm mut">비워 두면 Claude 앱에서 읽힌 답을 붙여넣어요. 넣으면 사진만 찍어도 바로 읽어요(사용량만큼 과금). 이 휴대폰 브라우저에만 저장돼요.</p>
     <input type="password" id="apiKey" value="${esc(S.apiKey)}" placeholder="sk-ant-..." autocomplete="off">
@@ -374,7 +395,8 @@ async function onPhoto(file) {
   try {
     U.photoUrl = await shrink(file);
     U.busy = '영수증 읽는 중…'; render();
-    const r = await recognize(U.photoUrl.split(',')[1], S.apiKey, CATS);
+    const b64 = U.photoUrl.split(',')[1];
+    const r = S.geminiKey ? await geminiRecognize(b64, S.geminiKey, receiptPrompt(CATS), receiptSchema(CATS)) : await recognize(b64, S.apiKey, CATS);
     const n = r.ok ? normalize(r.json, { cats: CATS, pays: S.pays, today: today() }) : r;
     if (n.ok) U.draft = n.draft;
     else { U.draft = emptyDraft(); U.error = `자동 인식을 못 했어요 (${n.error}). 사진을 보고 직접 채워 주세요.`; }
@@ -392,15 +414,54 @@ function toConfirm() {
   if (S.years[y] && signedIn() && !U.rows[y]) loadYear(y).then(updateStatus).catch(() => {});
 }
 
+// 토스 거래 JSON → 거래 목록 화면. 거래가 읽히면 true.
+function openTossList(json) {
+  const n = normalizeToss(json, { cats: CATS, pays: S.pays, today: today(), payMap: S.payMap });
+  if (!n.ok) return false;
+  U.list = n.list.map(x => ({ ...x, id: crypto.randomUUID() }));
+  U.screen = 'list'; U.saving = false; U.error = ''; U.answer = ''; U.listNote = ''; render();
+  // 시트를 새로 읽어, 이미 시트에 있는 거래는 체크를 풀어 둔다(다시 올린 캡처가 중복 저장되지 않게). 로그인 전이면 저장할 때 한다.
+  if (signedIn()) checkDups().then(n => {
+    if (U.screen !== 'list') return;
+    if (n) U.listNote = `시트에 이미 있는 거래 ${n}건은 체크를 풀어 두었어요. 다른 거래라면 다시 체크하세요.`;
+    render();
+  }).catch(() => {});
+  return true;
+}
+
+// 시트에 이미 있는데 체크된 거래의 체크를 푼다(사용자가 직접 다시 켠 것은 그대로). 푼 개수를 돌려준다.
+function uncheckDups() {
+  const flags = dupFlags(U.list, U.rows);
+  let n = 0;
+  U.list.forEach((x, i) => { if (flags[i] && x.on && !x.done && !x.force) { x.on = false; n++; } });
+  return n;
+}
+async function checkDups() {
+  const ys = [...new Set(U.list.map(x => +x.date.slice(0, 4)))].filter(y => S.years[y]);
+  await Promise.all(ys.map(y => loadYear(y, true)));
+  return uncheckDups();
+}
+
+// 토스 캡처 1장 → Gemini → 거래 목록. 실패하면 붙여넣기 화면으로 돌려보낸다.
+async function onTossPhoto(file) {
+  U.screen = 'confirm'; U.draft = null; U.error = ''; U.busy = '사진 줄이는 중…'; U.photoUrl = ''; render();
+  let err = '';
+  try {
+    const url = await shrink(file);
+    U.busy = '토스 내역 읽는 중…'; render();
+    const r = await geminiRecognize(url.split(',')[1], S.geminiKey, tossPrompt(CATS), tossSchema(CATS));
+    if (r.ok && openTossList(r.json)) { U.busy = ''; return; }
+    err = r.ok ? 'NOT_TOSS' : r.error;
+  } catch (e) { err = e.message; }
+  U.busy = ''; U.screen = 'paste';
+  U.error = `토스 캡처를 자동으로 읽지 못했어요 (${err}). 아래 방법으로 다시 시도해 보세요.`;
+  render();
+}
+
 function onAnswer(text) {
   const p = parseAnswer(text);
   if (p.ok && Array.isArray(p.json.transactions)) {
-    const n = normalizeToss(p.json, { cats: CATS, pays: S.pays, today: today(), payMap: S.payMap });
-    if (!n.ok) { U.answer = text; U.error = '토스 거래가 읽히지 않았어요. 캡처를 다시 보내 보세요.'; render(); return; }
-    U.list = n.list.map(x => ({ ...x, id: crypto.randomUUID() }));
-    U.screen = 'list'; U.saving = false; U.error = ''; U.answer = ''; render();
-    const ys = [...new Set(U.list.map(x => +x.date.slice(0, 4)))].filter(y => S.years[y] && !U.rows[y]);
-    if (signedIn()) ys.forEach(y => loadYear(y).then(() => U.screen === 'list' && render()).catch(() => {}));
+    if (!openTossList(p.json)) { U.answer = text; U.error = '토스 거래가 읽히지 않았어요. 캡처를 다시 보내 보세요.'; render(); }
     return;
   }
   const n = p.ok ? normalize(p.json, { cats: CATS, pays: S.pays, today: today() }) : p;
@@ -431,7 +492,7 @@ async function save() {
 }
 
 // ---------- 이벤트 ----------
-$photo.addEventListener('change', () => { const f = $photo.files[0]; $photo.value = ''; if (f) onPhoto(f); });
+$photo.addEventListener('change', () => { const f = $photo.files[0]; $photo.value = ''; if (f) (U.kind === 'toss' ? onTossPhoto : onPhoto)(f); });
 
 $app.addEventListener('click', async e => {
   const t = e.target.closest('[data-act],[data-day],[data-tab],[data-sv]');
@@ -468,7 +529,11 @@ $app.addEventListener('click', async e => {
   }
   else if (act === 'shoot') {
     if (!ready()) { U.screen = 'settings'; render(); return; }
-    if (S.apiKey) $photo.click(); else { U.screen = 'paste'; U.error = ''; render(); }
+    if (hasKey()) { U.kind = 'receipt'; $photo.setAttribute('capture', 'environment'); $photo.click(); } else { U.screen = 'paste'; U.error = ''; render(); }
+  } else if (act === 'shootToss') {
+    if (!ready()) { U.screen = 'settings'; render(); return; }
+    // 토스 캡처는 갤러리의 스크린샷이라 카메라 전용(capture)이면 고를 수 없다.
+    U.kind = 'toss'; $photo.removeAttribute('capture'); $photo.click();
   } else if (act === 'copyPrompt') {
     navigator.clipboard.writeText((t.dataset.p === 'toss' ? tossPrompt : chatPrompt)(CATS)).then(() => { t.textContent = '복사했어요 ✓'; }, () => alert('복사하지 못했어요.'));
   } else if (act === 'loadAnswer') onAnswer(document.getElementById('answer').value);
@@ -490,6 +555,7 @@ $app.addEventListener('click', async e => {
     // + 연도 추가를 안 누르고 저장해도 입력한 시트를 연결한다.
     const y = int(document.getElementById('newYear').value), id = sheetId(document.getElementById('newSheet').value);
     if (y >= 2000 && id) { S.years[y] = id; U.rows = {}; U.is = {}; }
+    S.geminiKey = document.getElementById('geminiKey').value.trim();
     S.apiKey = document.getElementById('apiKey').value.trim();
     S.pays = document.getElementById('pays').value.split('\n').map(s => s.trim()).filter(Boolean);
     keep('ledger.settings', S);
@@ -502,6 +568,7 @@ function onField(e) {
   if (t.dataset.tx && U.list) {
     const x = U.list[+t.dataset.tx], k = t.dataset.k;
     x[k] = k === 'on' ? t.checked : k === 'amount' ? int(t.value) : t.value;
+    if (k === 'on' && t.checked) x.force = true; // 중복으로 보여도 직접 켠 거래는 저장한다
     if (k === 'pay' && e.type === 'change') {
       // 같은 결제수단 표기는 기억하고, 이 목록의 빈 칸에도 채운다.
       if (x.payText && x.pay) { S.payMap[payKey(x.payText)] = x.pay; keep('ledger.settings', S); }
@@ -528,6 +595,7 @@ $app.addEventListener('input', onField);
 $app.addEventListener('change', onField);
 
 // ---------- 시작 ----------
+onRetryNotice(e => { if (U.saving && U.screen === 'list' && U.list) { U.savePhase = `연결이 불안정해요 — ${Math.round(e.ms / 1000)}초 뒤 다시 시도 (${e.n}/${e.of})`; updateListFoot(); } });
 (async () => {
   if (GOOGLE_CLIENT_ID) { try { await initGoogle(GOOGLE_CLIENT_ID); } catch (e) { U.error = e.message; } }
   if (!ready()) { U.screen = 'settings'; render(); return; }
