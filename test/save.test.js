@@ -224,3 +224,16 @@ test('saveMany: missing year file → YEAR_FILE_MISSING before any write', async
   assert.deepEqual([r.ok, r.error, r.detail], [false, 'YEAR_FILE_MISSING', 2026]);
   assert.equal(sheets.calls.set, 0);
 });
+
+test('saveMany reports its phases: range → read → write', async () => {
+  const files = base(), phases = [];
+  await saveMany(margs({ items: many(3), sheets: fakeSheets(files, 500), store: memStore(), onPhase: p => phases.push(p) }));
+  assert.deepEqual(phases, ['range', 'read', 'write']);
+});
+test('saveMany reports a recovery phase for pending records and no write phase when nothing is left', async () => {
+  const files = base(), store = memStore(), its = many(2), phases = [];
+  allRows(its).forEach((row, i) => { files.A[10 + i] = row; });
+  its.forEach((x, i) => store.set(x.clientId, { status: 'pending', year: 2026, start: 11 + i * 2, count: 2, draft: x.draft }));
+  await saveMany(margs({ items: its, sheets: fakeSheets(files, 500), store, onPhase: p => phases.push(p) }));
+  assert.deepEqual(phases, ['recover']);
+});

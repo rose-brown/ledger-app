@@ -55,7 +55,7 @@ const emptyRows = got => got.every(r => !r || r.every((v, k) => k === 5 || v ===
 // 여러 건(토스 캡처)을 저장한다. 연도 파일마다 수식·시트를 한 번만 읽고 한 번에 쓴다
 // (건마다 읽으면 Sheets API 분당 읽기 한도 60회에 걸린다).
 // 반환 saved = 이미 끝났거나 이번에 끝난 clientId 전부. 실패하면 { ok:false, error, detail, id, saved }.
-export async function saveMany({ items, sheets, store, yearIds, pays }) {
+export async function saveMany({ items, sheets, store, yearIds, pays, onPhase = () => {} }) {
   const saved = [];
   const fail = (error, detail, id) => ({ ok: false, error, detail, id, saved });
   for (const { draft, clientId } of items) {
@@ -76,6 +76,7 @@ export async function saveMany({ items, sheets, store, yearIds, pays }) {
   todo.filter(t => t.rec && t.rec.status === 'pending').forEach(t => (pend[t.rec.year] ||= []).push(t));
   for (const y in pend) {
     const list = pend[y], id = yearIds[y];
+    onPhase('recover');
     const lo = Math.min(...list.map(t => t.rec.start)), hi = Math.max(...list.map(t => t.rec.start + t.rec.count - 1));
     const got = id ? await sheets.getValues(id, `${TX}!A${lo}:G${hi}`) : [];
     for (const t of list) {
@@ -93,8 +94,10 @@ export async function saveMany({ items, sheets, store, yearIds, pays }) {
   todo.filter(t => !t.recovered).forEach(t => (groups[t.year] ||= []).push(t));
   for (const y in groups) {
     const id = yearIds[y], g = groups[y];
+    onPhase('range');
     const limit = rangeEnd(await sheets.getFormula(id, IS_CELL));
     if (!limit) return fail('IS_RANGE_UNKNOWN', undefined, g[0].clientId);
+    onPhase('read');
     let start = lastDataRow(await sheets.getValues(id, `${TX}!A1:G${limit}`)) + 1;
     const first = start, end = start + g.reduce((a, t) => a + t.rows.length, 0) - 1;
     if (end > limit) return fail('SHEET_RANGE_EXCEEDED', limit, g[0].clientId);
@@ -102,6 +105,7 @@ export async function saveMany({ items, sheets, store, yearIds, pays }) {
       t.start = start; start += t.rows.length;
       store.set(t.clientId, { status: 'pending', year: Number(y), start: t.start, count: t.rows.length, draft: t.draft });
     });
+    onPhase('write');
     await sheets.setValues(id, `${TX}!A${first}:G${end}`, g.flatMap(t => t.rows));
     g.forEach(t => {
       store.set(t.clientId, { status: 'done', year: Number(y), start: t.start, count: t.rows.length });

@@ -73,3 +73,23 @@ export function hasSame(rows, d) {
   const m = Number(d.date.slice(5, 7)), day = Number(d.date.slice(8, 10));
   return rows.some(r => r && num(r[0]) === m && num(r[1]) === day && r[3] === d.pay && num(r[5]) === d.amount);
 }
+
+// 토스 거래 목록이 시트에 이미 있는지. 시트의 결제 대변 행(월·일·결제수단·금액이 같은 행)을 개수로 센다:
+// 같은 조건이 시트에 k줄이면 목록의 같은 조건 거래 중 앞 k건만 중복이다(같은 날 같은 금액을 두 번 쓴 경우).
+// 이미 저장한 건(done)·결제수단이 없거나 금액이 0인 건·시트를 아직 못 읽은 연도는 중복으로 보지 않는다.
+export function dupFlags(items, rowsByYear) {
+  const left = {};
+  for (const [y, rows] of Object.entries(rowsByYear || {})) {
+    for (const r of rows || []) {
+      if (!r || !r[3] || !(num(r[5]) > 0)) continue;
+      const k = `${y}|${num(r[0])}|${num(r[1])}|${r[3]}|${num(r[5])}`;
+      left[k] = (left[k] || 0) + 1;
+    }
+  }
+  return items.map(x => {
+    if (x.done || !x.pay || !(x.amount > 0)) return false;
+    const k = `${x.date.slice(0, 4)}|${Number(x.date.slice(5, 7))}|${Number(x.date.slice(8, 10))}|${x.pay}|${x.amount}`;
+    if (left[k] > 0) { left[k]--; return true; }
+    return false;
+  });
+}

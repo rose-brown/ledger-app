@@ -2,12 +2,12 @@
 import { GOOGLE_CLIENT_ID } from './config.js';
 import { CATS, DEFAULT_PAYS, balance, check } from './src/ledger.js';
 import { normalize, chatPrompt, parseAnswer, receiptPrompt, receiptSchema } from './src/receipt.js';
-import { rangeEnd, monthSpend, dayEntries, hasSame } from './src/sheet.js';
+import { rangeEnd, monthSpend, dayEntries, hasSame, dupFlags } from './src/sheet.js';
 import { saveReceipt, saveMany, TX, IS_CELL } from './src/save.js';
 import { tossPrompt, tossSchema, normalizeToss, tossDraft, payKey } from './src/toss.js';
 import { recognize } from './src/claude.js';
 import { recognize as geminiRecognize } from './src/gemini.js';
-import { initGoogle, getToken, signedIn, sheets } from './src/google.js';
+import { initGoogle, getToken, signedIn, sheets, onRetryNotice } from './src/google.js';
 import { IS_RANGE, parseStatement, visible } from './src/statement.js';
 import { BUDGET_SHEET, BUDGET_RANGE, DEFAULT_BUDGET, parseBudget, budgetValues, budgetMonth } from './src/budget.js';
 
@@ -51,11 +51,12 @@ const U = { screen: 'cal', y: 0, m: 0, d: 0, rows: {}, is: {}, budget: {}, sview
 const ready = () => GOOGLE_CLIENT_ID && Object.keys(S.years).length;
 
 // ---------- 시트 읽기 ----------
+const yearEnd = {}; // 연도 파일의 Income Statement 범위 끝: 거의 안 바뀌어서 기억한다
 async function loadYear(y, force = false) {
   if (!S.years[y]) return null;
   if (U.rows[y] && !force) return U.rows[y];
   const id = S.years[y];
-  const end = rangeEnd(await sheets.getFormula(id, IS_CELL)) || 12074;
+  const end = yearEnd[y] ||= rangeEnd(await sheets.getFormula(id, IS_CELL)) || 12074;
   U.rows[y] = await sheets.getValues(id, `${TX}!A1:G${end}`);
   return U.rows[y];
 }
@@ -279,8 +280,9 @@ const txBad = x => x.on && !x.done && check(tossDraft(x), S.pays).length > 0;
 
 function listView() {
   const opt = (list, v) => `<option value="">선택</option>` + list.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  const flags = dupFlags(U.list, U.rows);
   const items = U.list.map((x, i) => {
-    const rows = U.rows[+x.date.slice(0, 4)], dup = !x.done && rows && x.pay && hasSame(rows, tossDraft(x));
+    const dup = flags[i];
     return `<div class="item ${txBad(x) ? 'unsure' : ''}">
       <div class="row"><input type="checkbox" data-tx="${i}" data-k="on" ${x.on ? 'checked' : ''} ${x.done ? 'disabled' : ''} aria-label="저장할 거래" style="flex:none;width:22px;min-height:22px">
         <input data-tx="${i}" data-k="merchant" value="${esc(x.merchant)}" aria-label="가맹점">
@@ -292,7 +294,7 @@ function listView() {
     </div>`;
   }).join('');
   return `<div class="bar"><button class="ib" data-act="cancel" aria-label="닫기">✕</button><span class="t">토스 내역 확인</span></div><div class="pad">
-    ${U.error ? `<div class="msg warn">${esc(U.error)}</div>` : ''}
+    ${U.error ? `<div class="msg warn">${esc(U.error)}</div>` : ''}${U.listNote ? `<div class="msg warn">${esc(U.listNote)}</div>` : ''}
     <p class="sm mut">입금·내 계좌 간 이체는 체크가 빠져 있어요. 결제수단은 한 번 고르면 다음부터 자동으로 채워져요.</p>${items}</div>
   <div class="foot"><div id="status"></div><button class="btn p" data-act="saveList" id="saveBtn">저장</button></div>`;
 }
@@ -304,24 +306,37 @@ function updateListFoot() {
   box.innerHTML = `<div class="sum sm"><span class="mut">${on.length}건 선택</span><b class="num">${fmt(on.reduce((a, x) => a + x.amount, 0))}원</b></div>` +
     (bad ? `<div class="sm" style="color:var(--neg-fg)">노란 테두리 ${bad}건의 날짜·금액·카테고리·결제수단을 확인해 주세요.</div>` : '');
   btn.disabled = !on.length || bad > 0 || !!U.saving;
-  btn.textContent = U.saving ? '저장 중…' : `체크한 ${on.length}건 저장`;
+  btn.textContent = U.saving ? (U.savePhase || '저장 중…') : `체크한 ${on.length}건 저장`;
 }
 
+const PHASE = { recover: '이전 저장 확인 중…', range: '시트 범위 확인 중…', read: '시트 읽는 중…', write: '시트에 쓰는 중…' };
+
 async function saveList() {
-  U.saving = true; U.error = ''; updateListFoot();
+  U.saving = true; U.error = ''; U.savePhase = '로그인 확인 중…'; updateListFoot();
   try {
     await getToken();
     const todo = U.list.filter(x => x.on && !x.done);
-    const r = await saveMany({ items: todo.map(x => ({ draft: tossDraft(x), clientId: x.id })), sheets, store: txStore, yearIds: S.years, pays: S.pays });
+    // 목록을 열 때 시트를 못 읽었으면 여기서 읽는다. 시트에 이미 있는 거래가 체크돼 있으면 풀고 멈춘다.
+    const ys = [...new Set(todo.map(x => +x.date.slice(0, 4)))].filter(y => S.years[y] && !U.rows[y]);
+    if (ys.length) { U.savePhase = '시트 확인 중…'; updateListFoot(); await Promise.all(ys.map(y => loadYear(y))); }
+    const dups = uncheckDups();
+    if (dups) {
+      U.saving = false; U.savePhase = '';
+      U.listNote = `시트에 이미 있는 거래 ${dups}건의 체크를 풀었어요. 확인하고 다시 눌러 주세요.`;
+      render(); window.scrollTo(0, 0); return;
+    }
+    const r = await saveMany({ items: todo.map(x => ({ draft: tossDraft(x), clientId: x.id })), sheets, store: txStore, yearIds: S.years, pays: S.pays,
+      onPhase: p => { U.savePhase = PHASE[p] || ''; updateListFoot(); } });
     todo.forEach(x => { if (r.saved.includes(x.id)) x.done = true; });
     if (!r.ok) {
       const x = U.list.find(x => x.id === r.id);
       throw new Error(`${x ? x.merchant + ': ' : ''}${r.error === 'INVALID' ? r.detail.map(e => errText(e)).join(' ') : errText(r.error, r.detail)}`);
     }
   } catch (e) {
-    U.list.forEach(x => { if (txStore.get(x.id)?.status === 'done') x.done = true; }); // 쓰기 뒤에 끊겼어도 끝난 건은 표시
-    U.saving = false; U.error = `저장하지 못했어요 — ${e.message}. 다시 누르면 남은 건만 이어서 저장해요.`; render(); window.scrollTo(0, 0); return;
+    U.list.forEach(x => { if (txStore.get(x.id)?.status === 'done') x.done = true; }); // 쓰기 뒤에 끊겨도 끝난 건은 표시
+    U.saving = false; U.savePhase = ''; U.error = `저장하지 못했어요 — ${e.message}. 다시 누르면 남은 건만 이어서 저장해요.`; render(); window.scrollTo(0, 0); return;
   }
+  U.savePhase = '';
   const done = U.list.filter(x => x.done), d = done[0].date;
   U.y = +d.slice(0, 4); U.m = +d.slice(5, 7); U.d = +d.slice(8, 10);
   U.note = `토스 내역 ${done.length}건을 저장했어요.`;
@@ -404,10 +419,27 @@ function openTossList(json) {
   const n = normalizeToss(json, { cats: CATS, pays: S.pays, today: today(), payMap: S.payMap });
   if (!n.ok) return false;
   U.list = n.list.map(x => ({ ...x, id: crypto.randomUUID() }));
-  U.screen = 'list'; U.saving = false; U.error = ''; U.answer = ''; render();
-  const ys = [...new Set(U.list.map(x => +x.date.slice(0, 4)))].filter(y => S.years[y] && !U.rows[y]);
-  if (signedIn()) ys.forEach(y => loadYear(y).then(() => U.screen === 'list' && render()).catch(() => {}));
+  U.screen = 'list'; U.saving = false; U.error = ''; U.answer = ''; U.listNote = ''; render();
+  // 시트를 새로 읽어, 이미 시트에 있는 거래는 체크를 풀어 둔다(다시 올린 캡처가 중복 저장되지 않게). 로그인 전이면 저장할 때 한다.
+  if (signedIn()) checkDups().then(n => {
+    if (U.screen !== 'list') return;
+    if (n) U.listNote = `시트에 이미 있는 거래 ${n}건은 체크를 풀어 두었어요. 다른 거래라면 다시 체크하세요.`;
+    render();
+  }).catch(() => {});
   return true;
+}
+
+// 시트에 이미 있는데 체크된 거래의 체크를 푼다(사용자가 직접 다시 켠 것은 그대로). 푼 개수를 돌려준다.
+function uncheckDups() {
+  const flags = dupFlags(U.list, U.rows);
+  let n = 0;
+  U.list.forEach((x, i) => { if (flags[i] && x.on && !x.done && !x.force) { x.on = false; n++; } });
+  return n;
+}
+async function checkDups() {
+  const ys = [...new Set(U.list.map(x => +x.date.slice(0, 4)))].filter(y => S.years[y]);
+  await Promise.all(ys.map(y => loadYear(y, true)));
+  return uncheckDups();
 }
 
 // 토스 캡처 1장 → Gemini → 거래 목록. 실패하면 붙여넣기 화면으로 돌려보낸다.
@@ -536,6 +568,7 @@ function onField(e) {
   if (t.dataset.tx && U.list) {
     const x = U.list[+t.dataset.tx], k = t.dataset.k;
     x[k] = k === 'on' ? t.checked : k === 'amount' ? int(t.value) : t.value;
+    if (k === 'on' && t.checked) x.force = true; // 중복으로 보여도 직접 켠 거래는 저장한다
     if (k === 'pay' && e.type === 'change') {
       // 같은 결제수단 표기는 기억하고, 이 목록의 빈 칸에도 채운다.
       if (x.payText && x.pay) { S.payMap[payKey(x.payText)] = x.pay; keep('ledger.settings', S); }
@@ -562,6 +595,7 @@ $app.addEventListener('input', onField);
 $app.addEventListener('change', onField);
 
 // ---------- 시작 ----------
+onRetryNotice(e => { if (U.saving && U.screen === 'list' && U.list) { U.savePhase = `연결이 불안정해요 — ${Math.round(e.ms / 1000)}초 뒤 다시 시도 (${e.n}/${e.of})`; updateListFoot(); } });
 (async () => {
   if (GOOGLE_CLIENT_ID) { try { await initGoogle(GOOGLE_CLIENT_ID); } catch (e) { U.error = e.message; } }
   if (!ready()) { U.screen = 'settings'; render(); return; }

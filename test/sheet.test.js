@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { toRows } from '../src/ledger.js';
-import { headerRow, lastDataRow, rangeEnd, monthSpend, dayEntries, hasSame } from '../src/sheet.js';
+import { headerRow, lastDataRow, rangeEnd, monthSpend, dayEntries, hasSame, dupFlags } from '../src/sheet.js';
 import { ROWS, LOTTE } from './fixtures.js';
 
 test('headerRow → 3', () => {
@@ -55,4 +55,34 @@ test('hasSame detects same day/pay/amount', () => {
   const rows = [...ROWS, ...toRows(LOTTE)];
   assert.equal(hasSame(rows, LOTTE), true);
   assert.equal(hasSame(rows, { ...LOTTE, amount: 1 }), false);
+});
+
+// ---------- dupFlags: 목록의 토스 거래가 시트에 이미 있는지 (개수로 맞춤) ----------
+const cr = (m, d, pay, f) => [m, d, '', pay, '', f, '메모'];
+const dr = (m, d, cat, e) => [m, d, cat, '', e, '', '메모'];
+const it = (date, pay, amount, o = {}) => ({ date, pay, amount, ...o });
+
+test('dupFlags: only a matching credit row (month, day, pay, amount) counts', () => {
+  const rows = { 2026: [dr(11, 9, '식비', 3000), cr(11, 9, '삼성카드', 3000)] };
+  assert.deepEqual(dupFlags([it('2026-11-09', '삼성카드', 3000), it('2026-11-09', '삼성카드', 3001),
+    it('2026-11-10', '삼성카드', 3000), it('2026-11-09', '현금', 3000)], rows), [true, false, false, false]);
+});
+test('dupFlags: same key twice in the list but once in the sheet → only the first is a duplicate', () => {
+  const rows = { 2026: [cr(11, 9, '삼성카드', 3000)] };
+  assert.deepEqual(dupFlags([it('2026-11-09', '삼성카드', 3000), it('2026-11-09', '삼성카드', 3000)], rows), [true, false]);
+});
+test('dupFlags: sheet has two → both are duplicates', () => {
+  const rows = { 2026: [cr(11, 9, '삼성카드', 3000), cr(11, 9, '삼성카드', 3000)] };
+  assert.deepEqual(dupFlags([it('2026-11-09', '삼성카드', 3000), it('2026-11-09', '삼성카드', 3000)], rows), [true, true]);
+});
+test('dupFlags: saved items, items without pay or amount, and years not loaded are never flagged', () => {
+  const rows = { 2026: [cr(11, 9, '삼성카드', 3000)] };
+  assert.deepEqual(dupFlags([it('2026-11-09', '삼성카드', 3000, { done: true }), it('2026-11-09', '', 3000),
+    it('2026-11-09', '삼성카드', 0), it('2025-11-09', '삼성카드', 3000)], rows), [false, false, false, false]);
+  // a saved item does not use up the sheet's row
+  assert.deepEqual(dupFlags([it('2026-11-09', '삼성카드', 3000, { done: true }), it('2026-11-09', '삼성카드', 3000)], rows), [false, true]);
+});
+test('dupFlags: each year is matched against its own rows; string numbers from the sheet work', () => {
+  const rows = { 2025: [['12', '31', '', '삼성카드', '', '3000', 'm']], 2026: [] };
+  assert.deepEqual(dupFlags([it('2025-12-31', '삼성카드', 3000), it('2026-12-31', '삼성카드', 3000)], rows), [true, false]);
 });
