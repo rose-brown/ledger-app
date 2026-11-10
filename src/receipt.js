@@ -43,6 +43,7 @@ export function parseAnswer(text) {
   try { return { ok: true, json: JSON.parse(s.slice(a, b + 1)) }; } catch { return { ok: false, error: 'BAD_JSON' }; }
 }
 
+export const ROUND_TOLERANCE = 100; // 단수 차이 자동 보정 한도(원)
 const toInt = v => Math.round(Number(String(v ?? '').replace(/[^\d.-]/g, '')) || 0);
 const squash = s => String(s || '').replace(/\s/g, '');
 
@@ -65,11 +66,15 @@ export function normalize(j, ctx) {
       cat: valid ? x.category : '', unsure: !!x.unsure || !valid,
     };
   });
-  const coupon = Math.abs(toInt(j.coupon));
+  const amount = Math.max(0, toInt(j.total));
+  let coupon = Math.abs(toInt(j.coupon));
+  // 단수할인(몇 원)처럼 결제금액이 조금 모자란 차이는 쿠폰에 얹어 맞춘다. 큰 차이·음수·total 0은 오독일 수 있어 그대로 둔다.
+  const gap = items.reduce((a, x) => a + x.amt - x.disc, 0) - coupon - amount;
+  if (amount > 0 && gap > 0 && gap <= ROUND_TOLERANCE) coupon += gap;
   const { pay, unsure } = mapPay(j.payment, ctx.pays);
   const date = validDate(j.date) ? j.date : ctx.today;
   return { ok: true, draft: {
     merchant: String(j.merchant || '').trim().slice(0, 40) || '가맹점',
-    date, pay, coupon, amount: Math.max(0, toInt(j.total)), payUnsure: unsure, items,
+    date, pay, coupon, amount, payUnsure: unsure, items,
   } };
 }
