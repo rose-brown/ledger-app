@@ -497,10 +497,11 @@ $app.addEventListener('click', async e => {
   }
   else if (act === 'shoot') {
     if (!ready()) { U.screen = 'settings'; render(); return; }
-    if (hasKey()) { U.kind = 'receipt'; $photo.click(); } else { U.screen = 'paste'; U.error = ''; render(); }
+    if (hasKey()) { U.kind = 'receipt'; $photo.setAttribute('capture', 'environment'); $photo.click(); } else { U.screen = 'paste'; U.error = ''; render(); }
   } else if (act === 'shootToss') {
     if (!ready()) { U.screen = 'settings'; render(); return; }
-    U.kind = 'toss'; $photo.click();
+    // 토스 캡처는 갤러리의 스크린샷이라 카메라 전용(capture)이면 고를 수 없다.
+    U.kind = 'toss'; $photo.removeAttribute('capture'); $photo.click();
   } else if (act === 'copyPrompt') {
     navigator.clipboard.writeText((t.dataset.p === 'toss' ? tossPrompt : chatPrompt)(CATS)).then(() => { t.textContent = '복사했어요 ✓'; }, () => alert('복사하지 못했어요.'));
   } else if (act === 'loadAnswer') onAnswer(document.getElementById('answer').value);
