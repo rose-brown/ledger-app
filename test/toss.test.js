@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CATS, DEFAULT_PAYS, check, toRows } from '../src/ledger.js';
-import { tossPrompt, normalizeToss, tossDraft, payKey } from '../src/toss.js';
+import { tossPrompt, tossSchema, normalizeToss, tossDraft, payKey } from '../src/toss.js';
 
 const CTX = { cats: CATS, pays: DEFAULT_PAYS, today: '2026-11-01', payMap: {} };
 // 8월 18일 토스 캡처 (일부)
@@ -54,4 +54,26 @@ test('tossDraft → 2 balanced rows', () => {
 test('tossPrompt mentions transactions keys', () => {
   const p = tossPrompt(CATS);
   for (const k of ['transactions', 'date', 'merchant', 'payment', 'amount', 'kind', 'category']) assert.match(p, new RegExp(`"${k}"`));
+});
+
+test('tossSchema: transaction fields, kind and category enums', () => {
+  const s = tossSchema(CATS), it = s.properties.transactions.items;
+  assert.deepEqual(s.required, ['transactions']);
+  assert.deepEqual(it.required, ['date', 'merchant', 'payment', 'amount', 'kind', 'category']);
+  assert.deepEqual(it.properties.kind.enum, ['spend', 'income', 'transfer']);
+  assert.deepEqual(it.properties.category.enum, CATS);
+  assert.equal(it.properties.amount.type, 'integer');
+});
+test('gemini-shaped toss answer → 4 spend rows totalling 13,800 (11/9 capture)', () => {
+  const pay = '삼성카드 & MILEAGE PLATINUM (스카이패스)';
+  const j = { transactions: [
+    { date: '11-09', merchant: '털보네떡꼬치', payment: pay, amount: -3000, kind: 'spend', category: '식비' },
+    { date: '11-09', merchant: '다이소', payment: pay, amount: -3000, kind: 'spend', category: '쇼핑' },
+    { date: '11-09', merchant: '네고존01', payment: pay, amount: -6900, kind: 'spend', category: '쇼핑' },
+    { date: '11-09', merchant: '자판기_KOCES', payment: pay, amount: -900, kind: 'spend', category: '식비' },
+  ] };
+  const r = normalizeToss(j, { today: '2026-11-10', cats: CATS, pays: ['삼성카드'], payMap: {} });
+  assert.equal(r.list.length, 4);
+  assert.equal(r.list.reduce((a, x) => a + x.amount, 0), 13800);
+  assert.ok(r.list.every(x => x.on && x.pay === '삼성카드' && x.date === '2026-11-09'));
 });

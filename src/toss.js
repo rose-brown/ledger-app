@@ -18,6 +18,18 @@ export function tossPrompt(cats) {
   ].join('\n');
 }
 
+// Gemini 구조화 출력용. tossPrompt가 말한 transactions 형식과 같다.
+export function tossSchema(cats) {
+  const str = { type: 'string' };
+  const item = {
+    type: 'object',
+    properties: { date: str, merchant: str, payment: str, amount: { type: 'integer' },
+      kind: { type: 'string', enum: ['spend', 'income', 'transfer'] }, category: { type: 'string', enum: cats } },
+    required: ['date', 'merchant', 'payment', 'amount', 'kind', 'category'],
+  };
+  return { type: 'object', properties: { transactions: { type: 'array', items: item } }, required: ['transactions'] };
+}
+
 // 기억한 결제수단 짝의 키: 공백 무시.
 export const payKey = s => String(s || '').replace(/\s/g, '');
 
