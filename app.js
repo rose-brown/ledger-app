@@ -57,7 +57,7 @@ async function loadYear(y, force = false) {
   if (U.rows[y] && !force) return U.rows[y];
   const id = S.years[y];
   const end = yearEnd[y] ||= rangeEnd(await sheets.getFormula(id, IS_CELL)) || 12074;
-  U.rows[y] = await sheets.getValues(id, `${TX}!A1:G${end}`);
+  U.rows[y] = await sheets.getValues(id, `${TX}!A1:H${end}`);
   return U.rows[y];
 }
 
@@ -238,7 +238,7 @@ function editTxView() {
 
   const modalHtml = !U.editModal ? '' : `
     <div class="sheet-backdrop" data-act="closeModal">
-      <div class="sheet-content" onclick="event.stopPropagation()">
+      <div class="sheet-content">
         <div class="sheet-handle"></div>
         ${U.editModal === 'amount' ? `
           <div class="sheet-title">금액 수정</div>
@@ -262,11 +262,11 @@ function editTxView() {
           </div>
         ` : U.editModal === 'memo' ? `
           <div class="sheet-title">메모 남기기</div>
-          <input type="text" id="modalInput" value="${esc(tx.memo || '')}" placeholder="메모를 입력하세요">
+          <input type="text" id="modalInput" value="${esc(tx.memo || '')}" placeholder="메모를 입력하세요" autofocus>
           <button class="btn p" data-act="applyModal" data-modal="memo">확인</button>
         ` : U.editModal === 'merchant' ? `
           <div class="sheet-title">사용처 수정</div>
-          <input type="text" id="modalInput" value="${esc(tx.merchant || '')}" placeholder="가맹점 이름">
+          <input type="text" id="modalInput" value="${esc(tx.merchant || '')}" placeholder="가맹점 이름" autofocus>
           <button class="btn p" data-act="applyModal" data-modal="merchant">확인</button>
         ` : ''}
       </div>
@@ -731,35 +731,39 @@ async function saveEditTx() {
     const raw = tx.rawRows || [];
     let updatedRows = [];
     const m = U.m, d = U.d;
-    const debitMemo = memo || merchant;
-    const creditMemo = merchant || memo;
 
     if (raw.length === 2) {
       updatedRows = [
-        [m, d, cat, '', amount, '', debitMemo],
-        [m, d, '', pay, '', amount, creditMemo],
+        [m, d, cat, '', amount, '', merchant, memo],
+        [m, d, '', pay, '', amount, merchant, memo],
       ];
     } else if (raw.length === 1) {
       updatedRows = [
-        [m, d, cat, pay, amount, amount, debitMemo],
+        [m, d, cat, pay, amount, amount, merchant, memo],
       ];
     } else {
-      updatedRows = raw.map(x => [...x.row]);
+      updatedRows = raw.map(x => {
+        const row = [...x.row];
+        while (row.length < 8) row.push('');
+        return row;
+      });
       const firstDebit = updatedRows.find(r => r[2] && !r[3]);
       if (firstDebit) {
         firstDebit[2] = cat;
         firstDebit[4] = amount;
-        firstDebit[6] = debitMemo;
+        firstDebit[6] = merchant;
+        firstDebit[7] = memo;
       }
       const payRow = updatedRows.find(r => !r[2] && r[3] && !CATS.includes(r[3]));
       if (payRow) {
         payRow[3] = pay;
         payRow[5] = amount;
-        payRow[6] = creditMemo;
+        payRow[6] = merchant;
+        payRow[7] = memo;
       }
     }
 
-    await sheets.setValues(id, `${TX}!A${tx.startRow}:G${tx.endRow}`, updatedRows);
+    await sheets.setValues(id, `${TX}!A${tx.startRow}:H${tx.endRow}`, updatedRows);
 
     let driveMsg = '';
     if (tx.photoUrl) {
@@ -888,8 +892,10 @@ $app.addEventListener('click', async e => {
     render();
     setTimeout(() => document.getElementById('modalInput')?.focus(), 50);
   } else if (act === 'closeModal') {
-    U.editModal = null;
-    render();
+    if (e.target.classList.contains('sheet-backdrop') || e.target.dataset.act === 'closeModal') {
+      U.editModal = null;
+      render();
+    }
   } else if (act === 'selectModalCat') {
     if (U.editingTx) U.editingTx.cat = t.dataset.val;
     U.editModal = null;
@@ -1009,6 +1015,13 @@ function onField(e) {
 // iOS Safari는 select·date에서 input 이벤트를 안 낼 때가 있어 change도 듣는다.
 $app.addEventListener('input', onField);
 $app.addEventListener('change', onField);
+$app.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.id === 'modalInput') {
+    e.preventDefault();
+    const btn = document.querySelector('button[data-act="applyModal"]');
+    if (btn) btn.click();
+  }
+});
 
 // ---------- 시작 ----------
 onRetryNotice(e => { if (U.saving && U.screen === 'list' && U.list) { U.savePhase = `연결이 불안정해요 — ${Math.round(e.ms / 1000)}초 뒤 다시 시도 (${e.n}/${e.of})`; updateListFoot(); } });

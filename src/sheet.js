@@ -66,8 +66,10 @@ export function dayEntries(rows, month, day, { withRows = false } = {}) {
         entry.endRow = group[group.length - 1].idx + 1;
         entry.rawRows = group.map(g => ({ lineNo: g.idx + 1, row: [...g.r] }));
         const firstDebit = group.find(item => item.r[2] && !item.r[3]);
-        entry.memo = firstDebit ? String(firstDebit.r[6] || '') : '';
-        if (entry.memo === entry.merchant) entry.memo = '';
+        entry.memo = String(group[0].r[7] || (firstDebit ? firstDebit.r[7] : '') || '');
+        if (!entry.memo && firstDebit && firstDebit.r[6] && firstDebit.r[6] !== entry.merchant) {
+          entry.memo = String(firstDebit.r[6]);
+        }
       }
       out.push(entry);
     }
