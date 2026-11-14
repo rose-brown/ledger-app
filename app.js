@@ -189,8 +189,8 @@ function stmtYear(st) {
 function calView() {
   const head = `<div class="bar"><button class="ib" data-act="prev" aria-label="이전 달">‹</button>
     <span class="t">${U.y}년 ${U.m}월</span><button class="ib" data-act="next" aria-label="다음 달">›</button>
-    <span class="r"><button class="ib" data-act="pasteScreen" aria-label="영수증·토스 넣기">🧾</button>${S.geminiKey ? '<button class="ib" data-act="shootToss" aria-label="토스 캡처">📱</button>' : ''}<button class="ib" data-act="reload" aria-label="새로고침">↻</button><button class="ib" data-act="settings" aria-label="설정">⚙</button></span></div>`;
-  const fab = `<button class="fab" data-act="shootReceipt">📷 영수증 사진 찍기</button>`;
+    <span class="r">${S.geminiKey ? '<button class="ib" data-act="shootToss" aria-label="토스 캡처">📱</button>' : ''}<button class="ib" data-act="reload" aria-label="새로고침">↻</button><button class="ib" data-act="settings" aria-label="설정">⚙</button></span></div>`;
+  const fab = `<button class="fab" data-act="shoot">${hasKey() ? '📷 영수증 찍기' : '🧾 영수증·토스 넣기'}</button>`;
   if (!ready()) return head + `<div class="pad"><div class="msg warn">처음 쓰려면 설정이 필요해요.</div><button class="btn p" data-act="settings">설정 열기</button></div>`;
   if (!S.years[U.y]) return head + `<div class="pad"><div class="msg warn">${U.y}년 시트가 연결돼 있지 않아요.</div><button class="btn" data-act="settings">설정에서 추가</button></div>` + fab;
   if (!signedIn()) return head + `<div class="pad"><p class="mut">시트를 보려면 Google 로그인이 필요해요.</p><button class="btn p" data-act="login">Google 로그인</button></div>` + fab;
