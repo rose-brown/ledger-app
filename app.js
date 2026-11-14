@@ -413,14 +413,17 @@ function confirmView() {
   `;
 
   const opt = (list, v) => `<option value="">선택</option>` + list.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  const isMulti = d.items.length > 1;
   const itemsHtml = d.items.map((x, i) => `<div class="item ${x.unsure ? 'unsure' : ''}">
-      <input data-it="${i}" data-k="name" value="${esc(x.name)}" placeholder="품목 이름" aria-label="품목 이름">
+      <input data-it="${i}" data-k="name" value="${esc(x.name)}" placeholder="품목 이름 (선택사항)" aria-label="품목 이름">
       <div class="row">
         <label class="f" style="margin:0">금액<input data-it="${i}" data-k="amt" inputmode="numeric" value="${x.amt || ''}"></label>
         <label class="f" style="margin:0">할인<input data-it="${i}" data-k="disc" inputmode="numeric" value="${x.disc || ''}"></label>
       </div>
-      <div class="row"><select data-it="${i}" data-k="cat" aria-label="카테고리" class="${x.cat ? '' : 'unsure'}">${opt(CATS, x.cat)}</select>
-        <button class="btn s" data-act="delItem" data-i="${i}" style="flex:none">삭제</button></div>
+      ${isMulti ? `<div class="row">
+        <select data-it="${i}" data-k="cat" aria-label="품목별 카테고리" class="${x.cat ? '' : 'unsure'}">${opt(CATS, x.cat)}</select>
+        <button class="btn s" data-act="delItem" data-i="${i}" style="flex:none">삭제</button>
+      </div>` : ''}
     </div>`).join('');
 
   return `<div class="detail-view">
