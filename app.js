@@ -45,7 +45,7 @@ const ERR = {
 };
 const errText = (code, detail) => typeof ERR[code] === 'function' ? ERR[code](detail) : (ERR[code] || code);
 
-const U = { screen: 'cal', y: 0, m: 0, d: 0, rows: {}, is: {}, budget: {}, sview: 'month', loading: false, error: '', draft: null, photoUrl: '', driveFileId: null, busy: '', note: '', editingTx: null, editModal: null, dayList: [] };
+const U = { screen: 'cal', y: 0, m: 0, d: 0, rows: {}, is: {}, budget: {}, sview: 'month', loading: false, error: '', draft: null, photoUrl: '', driveFileId: null, busy: '', note: '', editingTx: null, editModal: null, confirmModal: null, showItems: false, dayList: [] };
 { const t = today(); U.y = +t.slice(0, 4); U.m = +t.slice(5, 7); U.d = +t.slice(8, 10); }
 
 const ready = () => GOOGLE_CLIENT_ID && Object.keys(S.years).length;
@@ -350,12 +350,71 @@ function editTxView() {
 
 function confirmView() {
   const d = U.draft;
-  const head = `<div class="bar"><button class="ib" data-act="cancel" aria-label="닫기">✕</button><span class="t">영수증 확인 및 입력</span>
-    <span class="r"><button class="ib" data-act="settings" aria-label="설정">⚙</button></span></div>`;
-  if (U.busy) return head + `${U.photoUrl ? `<div class="pad"><img class="photo" src="${U.photoUrl}" alt="영수증 사진"></div>` : ''}<div class="spin">${esc(U.busy)}</div>`;
+  if (!d) { U.screen = 'cal'; return calView(); }
+
+  const head = `<div class="detail-top-bar">
+    <div class="left-group">
+      <button class="ib" data-act="cancel" aria-label="닫기">←</button>
+      <span class="title">영수증 확인 및 입력</span>
+    </div>
+    <button class="ib" data-act="settings" aria-label="설정">⚙</button>
+  </div>`;
+
+  if (U.busy) {
+    return `<div class="detail-view">${head}${U.photoUrl ? `<div class="receipt-photo-box" style="margin:12px 20px"><img class="receipt-photo-preview" src="${U.photoUrl}" alt="영수증 사진"></div>` : ''}<div class="spin">${esc(U.busy)}</div></div>`;
+  }
+
+  const mainCat = (d.items[0]?.cat || '식비').replace(/ 외 \d+$/, '');
+  const merchantTitle = d.merchant || mainCat || '지출';
+  const icon = getCatIcon(mainCat);
+  const dateStr = d.date ? `${d.date.slice(0, 4)}년 ${Number(d.date.slice(5, 7))}월 ${Number(d.date.slice(8, 10))}일` : today();
+
+  const b = balance(d), errs = check(d, S.pays);
+
+  const modalHtml = !U.confirmModal ? '' : `
+    <div class="sheet-backdrop" data-act="closeConfirmModal">
+      <div class="sheet-content">
+        <div class="sheet-handle"></div>
+        ${U.confirmModal === 'amount' ? `
+          <div class="sheet-title">금액 수정</div>
+          <input type="number" id="confirmModalInput" inputmode="numeric" value="${d.amount || ''}" style="font-size:24px;font-weight:700" placeholder="0" autofocus>
+          <button class="btn p" data-act="applyConfirmModal" data-modal="amount">확인</button>
+        ` : U.confirmModal === 'cat' ? `
+          <div class="sheet-title">카테고리 설정</div>
+          <div class="sheet-grid">
+            ${CATS.map(c => `<button class="sheet-grid-item ${c === mainCat ? 'selected' : ''}" data-act="selectConfirmCat" data-val="${c}">
+              <span class="icon">${getCatIcon(c)}</span>
+              <span>${esc(c)}</span>
+            </button>`).join('')}
+          </div>
+        ` : U.confirmModal === 'pay' ? `
+          <div class="sheet-title">결제수단 선택</div>
+          <div class="sheet-options">
+            ${S.pays.map(p => `<button class="sheet-opt ${p === d.pay ? 'selected' : ''}" data-act="selectConfirmPay" data-val="${p}">
+              <span>💳 ${esc(p)}</span>
+              ${p === d.pay ? '<span>✓</span>' : ''}
+            </button>`).join('')}
+          </div>
+        ` : U.confirmModal === 'memo' ? `
+          <div class="sheet-title">메모 남기기</div>
+          <input type="text" id="confirmModalInput" value="${esc(d.memo || '')}" placeholder="메모를 입력하세요" autofocus>
+          <button class="btn p" data-act="applyConfirmModal" data-modal="memo">확인</button>
+        ` : U.confirmModal === 'merchant' ? `
+          <div class="sheet-title">사용처 (가맹점) 수정</div>
+          <input type="text" id="confirmModalInput" value="${esc(d.merchant || '')}" placeholder="가맹점 이름" autofocus>
+          <button class="btn p" data-act="applyConfirmModal" data-modal="merchant">확인</button>
+        ` : U.confirmModal === 'date' ? `
+          <div class="sheet-title">결제일자 수정</div>
+          <input type="date" id="confirmModalInput" value="${esc(d.date || today())}" style="font-size:17px;padding:12px" autofocus>
+          <button class="btn p" data-act="applyConfirmModal" data-modal="date">확인</button>
+        ` : ''}
+      </div>
+    </div>
+  `;
+
   const opt = (list, v) => `<option value="">선택</option>` + list.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('');
-  const items = d.items.map((x, i) => `<div class="item ${x.unsure ? 'unsure' : ''}">
-      <input data-it="${i}" data-k="name" value="${esc(x.name)}" placeholder="품목 이름 (예: 점심 식사)" aria-label="품목 이름">
+  const itemsHtml = d.items.map((x, i) => `<div class="item ${x.unsure ? 'unsure' : ''}">
+      <input data-it="${i}" data-k="name" value="${esc(x.name)}" placeholder="품목 이름" aria-label="품목 이름">
       <div class="row">
         <label class="f" style="margin:0">금액<input data-it="${i}" data-k="amt" inputmode="numeric" value="${x.amt || ''}"></label>
         <label class="f" style="margin:0">할인<input data-it="${i}" data-k="disc" inputmode="numeric" value="${x.disc || ''}"></label>
@@ -363,24 +422,88 @@ function confirmView() {
       <div class="row"><select data-it="${i}" data-k="cat" aria-label="카테고리" class="${x.cat ? '' : 'unsure'}">${opt(CATS, x.cat)}</select>
         <button class="btn s" data-act="delItem" data-i="${i}" style="flex:none">삭제</button></div>
     </div>`).join('');
-  return head + `<div class="pad">
+
+  return `<div class="detail-view">
+    ${head}
+
     ${U.photoUrl ? `
-      <div style="margin-bottom:12px;background:var(--surface-alt);border:1px solid var(--line);padding:8px;border-radius:12px;text-align:center">
+      <div class="receipt-photo-box" style="margin:8px 20px 12px">
         <div class="sm mut" style="margin-bottom:6px;font-weight:600">📸 촬영된 영수증 사진</div>
-        <img class="photo" src="${U.photoUrl}" alt="영수증 사진" style="max-height:280px;width:100%;object-fit:contain;border-radius:8px">
-        ${U.driveFileId ? `<div class="sm" style="color:#007aff;margin-top:6px;font-weight:500">✓ Google 드라이브 저장됨 (저장 시 입력 정보로 이름이 업데이트됩니다)</div>` : ''}
+        <img class="receipt-photo-preview" src="${U.photoUrl}" alt="영수증 사진">
+        ${U.driveFileId ? `<div class="sm" style="color:#3182f6;margin-top:4px;font-weight:500">✓ Google 드라이브 저장됨 (저장 시 파일명 업데이트)</div>` : ''}
       </div>` : ''}
-    ${U.note ? `<div class="msg ok">${esc(U.note)}</div>` : ''}
-    ${U.error ? `<div class="msg warn">${esc(U.error)}</div>` : ''}
-    <label class="f">가맹점<input data-f="merchant" value="${esc(d.merchant)}" placeholder="가맹점 이름 입력"></label>
-    <div class="row"><label class="f">날짜<input type="date" data-f="date" value="${esc(d.date)}"></label>
-      <label class="f">결제수단<select data-f="pay" class="${d.pay && !d.payUnsure ? '' : 'unsure'}">${opt(S.pays, d.pay)}</select></label></div>
-    <h2>품목</h2>${items}
-    <button class="btn s" data-act="addItem">+ 품목 추가</button>
-    <div class="row" style="margin-top:8px"><label class="f">쿠폰·포인트·상품권<input data-f="coupon" inputmode="numeric" value="${d.coupon || ''}"></label>
-      <label class="f">결제금액<input data-f="amount" inputmode="numeric" value="${d.amount || ''}"></label></div>
-  </div>
-  <div class="foot"><div id="status"></div><button class="btn p" data-act="save" id="saveBtn">시트에 저장</button></div>`;
+
+    ${U.note ? `<div class="pad" style="padding:4px 20px"><div class="msg ok">${esc(U.note)}</div></div>` : ''}
+    ${U.error ? `<div class="pad" style="padding:4px 20px"><div class="msg warn">${esc(U.error)}</div></div>` : ''}
+
+    <div class="detail-header">
+      <div class="detail-badge" data-act="confirmModal" data-modal="merchant" style="cursor:pointer">
+        <span class="detail-icon">${icon}</span>
+        <span>${esc(merchantTitle)}</span>
+      </div>
+      <div class="detail-amt-box" data-act="confirmModal" data-modal="amount">
+        <span class="detail-amt">−${fmt(d.amount)}원</span>
+        <span class="detail-pencil">✎</span>
+      </div>
+    </div>
+
+    <div class="detail-section">
+      <div class="detail-item" data-act="confirmModal" data-modal="cat">
+        <span class="lbl">카테고리 설정</span>
+        <span class="val">${esc(mainCat || '선택')} <span class="arr">›</span></span>
+      </div>
+      <div class="detail-item" data-act="confirmModal" data-modal="memo">
+        <span class="lbl">메모</span>
+        <span class="val ${d.memo ? '' : 'highlight'}">${esc(d.memo || '메모를 남겨보세요')} <span class="arr">›</span></span>
+      </div>
+      <div class="detail-item static">
+        <span class="lbl">지출 합계에 포함</span>
+        <label class="toggle-switch">
+          <input type="checkbox" id="confirmCountedToggle" ${d.counted !== false ? 'checked' : ''} data-act="toggleConfirmCounted">
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+
+      <div class="detail-divider"></div>
+
+      <div class="detail-item" data-act="confirmModal" data-modal="pay">
+        <span class="lbl">결제수단</span>
+        <span class="val">${esc(d.pay || '선택')} <span class="arr">›</span></span>
+      </div>
+      <div class="detail-item" data-act="confirmModal" data-modal="date">
+        <span class="lbl">결제일시</span>
+        <span class="val">${dateStr} <span class="arr">›</span></span>
+      </div>
+      <div class="detail-item" data-act="confirmModal" data-modal="merchant">
+        <span class="lbl">사용처</span>
+        <span class="val">${esc(d.merchant || '(없음)')} <span class="arr">›</span></span>
+      </div>
+
+      <!-- 다중 품목 / 할인 상세 (필요 시 펼치기) -->
+      <div style="margin:16px 0 8px;padding-top:8px;border-top:1px solid var(--line-soft)">
+        <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer" data-act="toggleConfirmItems">
+          <span class="sm mut" style="font-weight:600">품목·할인 상세</span>
+          <span class="sm mut" style="color:#3182f6">${U.showItems ? '▲ 접기' : '▼ 펼치기 (' + d.items.length + '개)'}</span>
+        </div>
+        ${U.showItems ? `
+          <div style="margin-top:12px">
+            ${itemsHtml}
+            <button class="btn s" data-act="addItem" style="margin-top:8px;width:100%">+ 품목 추가</button>
+            <div class="row" style="margin-top:10px">
+              <label class="f">쿠폰·할인<input data-f="coupon" inputmode="numeric" value="${d.coupon || ''}"></label>
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    </div>
+
+    <div class="detail-foot">
+      <div id="status" style="margin-bottom:8px"></div>
+      <button class="detail-save-btn" data-act="save" id="saveBtn" ${errs.length > 0 || U.saving ? 'disabled' : ''}>${U.saving ? '저장 중…' : '시트에 저장'}</button>
+    </div>
+
+    ${modalHtml}
+  </div>`;
 }
 
 function updateStatus() {
@@ -391,7 +514,7 @@ function updateStatus() {
   if (errs.includes('BAD_BALANCE')) lines.push(`<div class="sm" style="color:var(--neg-fg)">품목 합계 − 할인 − 쿠폰(${fmt(b.debit - b.credit + d.amount)})과 결제금액(${fmt(d.amount)})이 ${fmt(Math.abs(b.diff))}원 달라요.</div>`);
   const rows = U.rows[+String(d.date).slice(0, 4)];
   if (!errs.length && rows && hasSame(rows, d)) lines.push(`<div class="sm" style="color:var(--warn-fg)">같은 날짜·결제수단·금액 거래가 시트에 이미 있어요. 중복이 아닌지 확인해 주세요.</div>`);
-  box.innerHTML = `<div class="sum sm"><span class="mut">차변 ${fmt(b.debit)} · 대변 ${fmt(b.credit)}</span><b class="num">${fmt(d.amount)}원</b></div>` + lines.join('');
+  box.innerHTML = lines.join('');
   btn.disabled = errs.length > 0 || !!U.saving;
   btn.textContent = U.saving ? '저장 중…' : '시트에 저장';
 }
@@ -532,7 +655,8 @@ function shrink(file) {
 
 const defaultPay = (pays) => (pays || []).find(p => p.includes('삼성카드')) || (pays || [])[0] || '삼성카드';
 const emptyDraft = () => ({ merchant: '', date: today(), pay: defaultPay(S.pays), payUnsure: false, coupon: 0, amount: 0,
-  items: [{ name: '', amt: 0, disc: 0, cat: '', unsure: true }] });
+  memo: '', counted: true,
+  items: [{ name: '', amt: 0, disc: 0, cat: '식비', unsure: false }] });
 
 async function onPhoto(file) {
   U.screen = 'confirm'; U.error = ''; U.clientId = crypto.randomUUID(); U.saving = false;
@@ -924,6 +1048,61 @@ $app.addEventListener('click', async e => {
       const chk = document.getElementById('countedToggle')?.checked ?? true;
       U.editingTx.counted = chk;
     }
+  } else if (act === 'confirmModal') {
+    U.confirmModal = t.dataset.modal;
+    render();
+    setTimeout(() => document.getElementById('confirmModalInput')?.focus(), 50);
+  } else if (act === 'closeConfirmModal') {
+    if (e.target.classList.contains('sheet-backdrop') || e.target.dataset.act === 'closeConfirmModal') {
+      U.confirmModal = null;
+      render();
+    }
+  } else if (act === 'selectConfirmCat') {
+    const cat = t.dataset.val;
+    if (U.draft && U.draft.items[0]) {
+      U.draft.items[0].cat = cat;
+      U.draft.items[0].unsure = false;
+    }
+    U.confirmModal = null;
+    render();
+    updateStatus();
+  } else if (act === 'selectConfirmPay') {
+    const pay = t.dataset.val;
+    if (U.draft) {
+      U.draft.pay = pay;
+      U.draft.payUnsure = false;
+    }
+    U.confirmModal = null;
+    render();
+    updateStatus();
+  } else if (act === 'applyConfirmModal') {
+    const modalType = t.dataset.modal;
+    const val = document.getElementById('confirmModalInput')?.value;
+    if (U.draft) {
+      if (modalType === 'amount') {
+        const num = Math.round(Number(val || 0));
+        U.draft.amount = num;
+        if (U.draft.items.length === 1) U.draft.items[0].amt = num;
+      } else if (modalType === 'memo') {
+        U.draft.memo = (val || '').trim();
+      } else if (modalType === 'merchant') {
+        U.draft.merchant = (val || '').trim();
+        if (U.draft.items.length === 1 && !U.draft.items[0].name) U.draft.items[0].name = U.draft.merchant;
+      } else if (modalType === 'date') {
+        if (val) U.draft.date = val;
+      }
+    }
+    U.confirmModal = null;
+    render();
+    updateStatus();
+  } else if (act === 'toggleConfirmItems') {
+    U.showItems = !U.showItems;
+    render();
+  } else if (act === 'toggleConfirmCounted') {
+    if (U.draft) {
+      const chk = document.getElementById('confirmCountedToggle')?.checked ?? true;
+      U.draft.counted = chk;
+    }
   }
   else if (act === 'back') { if (U.draft) { U.screen = 'confirm'; U.error = ''; render(); } else showCalendar(); }
   else if (act === 'cancel') {
@@ -1016,9 +1195,9 @@ function onField(e) {
 $app.addEventListener('input', onField);
 $app.addEventListener('change', onField);
 $app.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && e.target.id === 'modalInput') {
+  if (e.key === 'Enter' && (e.target.id === 'modalInput' || e.target.id === 'confirmModalInput')) {
     e.preventDefault();
-    const btn = document.querySelector('button[data-act="applyModal"]');
+    const btn = document.querySelector('button[data-act="applyModal"], button[data-act="applyConfirmModal"]');
     if (btn) btn.click();
   }
 });

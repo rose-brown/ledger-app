@@ -26,15 +26,16 @@ export function balance(d) {
   return { debit, credit, diff: debit - credit };
 }
 
-// [월, 일, 차변, 대변, 차변금액, 대변금액, 메모] — 쓰지 않는 칸은 ''.
+// [월, 일, 차변, 대변, 차변금액, 대변금액, 적요, 메모] — 쓰지 않는 칸은 ''.
 export function toRows(d) {
   const m = Number(d.date.slice(5, 7)), day = Number(d.date.slice(8, 10));
-  const dr = (cat, e, memo) => [m, day, cat, '', e, '', memo];
-  const cr = (acct, f, memo) => [m, day, '', acct, '', f, memo];
+  const memoText = d.memo || '';
+  const dr = (cat, e, explanation) => [m, day, cat, '', e, '', explanation, memoText];
+  const cr = (acct, f, explanation) => [m, day, '', acct, '', f, explanation, memoText];
   const R = [];
   d.items.forEach(x => {
-    R.push(dr(x.cat, x.amt, x.name));
-    if (x.disc) R.push(cr(x.cat, x.disc, x.name + ' 할인'));
+    R.push(dr(x.cat, x.amt, x.name || d.merchant));
+    if (x.disc) R.push(cr(x.cat, x.disc, (x.name || d.merchant) + ' 할인'));
   });
   const a = alloc(d.items, d.coupon);
   for (const c in a) if (a[c]) R.push(cr(c, a[c], '쿠폰 할인 배분'));
