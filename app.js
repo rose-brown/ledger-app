@@ -190,7 +190,7 @@ function calView() {
   const head = `<div class="bar"><button class="ib" data-act="prev" aria-label="이전 달">‹</button>
     <span class="t">${U.y}년 ${U.m}월</span><button class="ib" data-act="next" aria-label="다음 달">›</button>
     <span class="r">${S.geminiKey ? '<button class="ib" data-act="shootToss" aria-label="토스 캡처">📱</button>' : ''}<button class="ib" data-act="reload" aria-label="새로고침">↻</button><button class="ib" data-act="settings" aria-label="설정">⚙</button></span></div>`;
-  const fab = `<button class="fab" data-act="shoot">${hasKey() ? '📷 영수증 찍기' : '🧾 영수증·토스 넣기'}</button>`;
+  const fab = `<button class="fab" data-act="shoot">${hasKey() ? '📷 영수증 찍기·올리기' : '🧾 영수증·토스 넣기'}</button>`;
   if (!ready()) return head + `<div class="pad"><div class="msg warn">처음 쓰려면 설정이 필요해요.</div><button class="btn p" data-act="settings">설정 열기</button></div>`;
   if (!S.years[U.y]) return head + `<div class="pad"><div class="msg warn">${U.y}년 시트가 연결돼 있지 않아요.</div><button class="btn" data-act="settings">설정에서 추가</button></div>` + fab;
   if (!signedIn()) return head + `<div class="pad"><p class="mut">시트를 보려면 Google 로그인이 필요해요.</p><button class="btn p" data-act="login">Google 로그인</button></div>` + fab;
@@ -529,11 +529,11 @@ $app.addEventListener('click', async e => {
   }
   else if (act === 'shoot') {
     if (!ready()) { U.screen = 'settings'; render(); return; }
-    if (hasKey()) { U.kind = 'receipt'; $photo.setAttribute('capture', 'environment'); $photo.click(); } else { U.screen = 'paste'; U.error = ''; render(); }
+    // capture를 빼면 휴대폰이 카메라·사진 보관함 중 고르게 해 준다.
+    if (hasKey()) { U.kind = 'receipt'; $photo.click(); } else { U.screen = 'paste'; U.error = ''; render(); }
   } else if (act === 'shootToss') {
     if (!ready()) { U.screen = 'settings'; render(); return; }
-    // 토스 캡처는 갤러리의 스크린샷이라 카메라 전용(capture)이면 고를 수 없다.
-    U.kind = 'toss'; $photo.removeAttribute('capture'); $photo.click();
+    U.kind = 'toss'; $photo.click();
   } else if (act === 'copyPrompt') {
     navigator.clipboard.writeText((t.dataset.p === 'toss' ? tossPrompt : chatPrompt)(CATS)).then(() => { t.textContent = '복사했어요 ✓'; }, () => alert('복사하지 못했어요.'));
   } else if (act === 'loadAnswer') onAnswer(document.getElementById('answer').value);
