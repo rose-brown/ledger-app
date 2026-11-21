@@ -5,8 +5,10 @@ import { lastDataRow, rangeEnd } from './sheet.js';
 export const TX = "'1.Transaction'";
 export const IS_CELL = "'3. Income Statement'!E33";
 
+// 시트는 서식 때문에 H에 앞 공백을 붙이거나 빈 H를 빼고 돌려줄 수 있어 trim해서 비교한다.
+const cellText = v => String(v ?? '').trim();
 const same = (a, b) => a.length === b.length &&
-  a.every((r, i) => b[i].every((v, k) => String(v ?? '') === String((r || [])[k] ?? '')));
+  a.every((r, i) => b[i].every((v, k) => cellText(v) === cellText((r || [])[k])));
 
 export async function saveReceipt({ draft, clientId, sheets, store, yearIds, pays }) {
   const bad = check(draft, pays);
@@ -22,7 +24,7 @@ export async function saveReceipt({ draft, clientId, sheets, store, yearIds, pay
   const write = async start => {
     const end = start + count - 1;
     store.set(clientId, { status: 'pending', year, start, count, draft });
-    await sheets.setValues(id, `${TX}!A${start}:G${end}`, rows);
+    await sheets.setValues(id, `${TX}!A${start}:H${end}`, rows);
     store.set(clientId, { status: 'done', year, start, count });
     return { ok: true, year, start, count, already: false };
   };
@@ -30,7 +32,7 @@ export async function saveReceipt({ draft, clientId, sheets, store, yearIds, pay
   // 끝났는지 모르는 이전 저장: 그때 쓴 연도 파일·자리를 본다. 비어 있으면 처음부터 다시.
   if (rec && rec.status === 'pending') {
     const prevId = yearIds[rec.year];
-    const got = prevId ? await sheets.getValues(prevId, `${TX}!A${rec.start}:G${rec.start + rec.count - 1}`) : [];
+    const got = prevId ? await sheets.getValues(prevId, `${TX}!A${rec.start}:H${rec.start + rec.count - 1}`) : [];
     // F열은 미리 채워진 수식(값 0)이 있으니 빈 줄 판정에서 뺀다.
     const empty = got.every(r => !r || r.every((v, k) => k === 5 || v === '' || v == null));
     if (!empty) {
@@ -78,7 +80,7 @@ export async function saveMany({ items, sheets, store, yearIds, pays, onPhase = 
     const list = pend[y], id = yearIds[y];
     onPhase('recover');
     const lo = Math.min(...list.map(t => t.rec.start)), hi = Math.max(...list.map(t => t.rec.start + t.rec.count - 1));
-    const got = id ? await sheets.getValues(id, `${TX}!A${lo}:G${hi}`) : [];
+    const got = id ? await sheets.getValues(id, `${TX}!A${lo}:H${hi}`) : [];
     for (const t of list) {
       const part = got.slice(t.rec.start - lo, t.rec.start - lo + t.rec.count);
       if (emptyRows(part)) continue;
@@ -106,7 +108,7 @@ export async function saveMany({ items, sheets, store, yearIds, pays, onPhase = 
       store.set(t.clientId, { status: 'pending', year: Number(y), start: t.start, count: t.rows.length, draft: t.draft });
     });
     onPhase('write');
-    await sheets.setValues(id, `${TX}!A${first}:G${end}`, g.flatMap(t => t.rows));
+    await sheets.setValues(id, `${TX}!A${first}:H${end}`, g.flatMap(t => t.rows));
     g.forEach(t => {
       store.set(t.clientId, { status: 'done', year: Number(y), start: t.start, count: t.rows.length });
       saved.push(t.clientId);

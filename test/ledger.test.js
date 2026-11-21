@@ -6,9 +6,9 @@ import { LOTTE, EMART } from './fixtures.js';
 test('toRows: lotte receipt → 9 rows', () => {
   const r = toRows(LOTTE);
   assert.equal(r.length, 9);
-  assert.deepEqual(r[0], [10, 26, '식비', '', 9980, '', '백설 알룰로스 분말 400']);
-  assert.deepEqual(r[1], [10, 26, '', '식비', '', 3000, '백설 알룰로스 분말 400 할인']);
-  assert.deepEqual(r[8], [10, 26, '', '삼성카드', '', 15780, '롯데백화점 본점']);
+  assert.deepEqual(r[0], [10, 26, '식비', '', 9980, '', '백설 알룰로스 분말 400', '']);
+  assert.deepEqual(r[1], [10, 26, '', '식비', '', 3000, '백설 알룰로스 분말 400 할인', '']);
+  assert.deepEqual(r[8], [10, 26, '', '삼성카드', '', 15780, '롯데백화점 본점', '']);
 });
 
 test('balance: lotte 22780 = 22780', () => {
@@ -64,4 +64,22 @@ test('check: impossible dates → BAD_DATE', () => {
   for (const date of ['2026-02-30', '2026-13-01', '2026-00-10']) {
     assert.ok(check({ ...LOTTE, date }, DEFAULT_PAYS).includes('BAD_DATE'), date);
   }
+});
+
+test('toRows: sub on item debit and its discount row only', () => {
+  const d = { ...EMART, items: EMART.items.map((x, i) => ({ ...x, sub: i === 0 ? '장보기' : '' })) };
+  const r = toRows(d);
+  assert.equal(r[0][7], '장보기');
+  assert.equal(r[1][6], r[0][6] + ' 할인'); assert.equal(r[1][7], '장보기');
+  assert.ok(r.filter(x => x[6] === '쿠폰 할인 배분').every(x => x[7] === ''));
+  assert.equal(r.at(-1)[7], '');
+});
+test('toRows: item without sub field → every row has 8 cells, H empty', () => {
+  assert.ok(toRows(LOTTE).every(x => x.length === 8 && x[7] === ''));
+});
+test('check: sub from another category → BAD_SUB, empty sub ok', () => {
+  const bad = { ...LOTTE, items: LOTTE.items.map(x => ({ ...x, sub: '피부' })) };
+  assert.ok(check(bad, DEFAULT_PAYS).includes('BAD_SUB'));
+  const ok = { ...LOTTE, items: LOTTE.items.map(x => ({ ...x, sub: '' })) };
+  assert.deepEqual(check(ok, DEFAULT_PAYS), []);
 });

@@ -117,3 +117,9 @@ h2{font-size:15px;margin:20px 0 4px;color:var(--fg-strong)}
 .big-trk{height:10px;margin-top:0}
 .bg{padding:10px 0;border-bottom:1px solid var(--line-soft)}
 .bg .rh{display:flex;justify-content:space-between;gap:12px}
+
+/* 손익 소분류 펼치기 */
+.gh{display:block;width:100%;padding:0;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.tree{margin:6px 0 0 4px}
+.tr{display:flex;justify-content:space-between;gap:12px;width:100%;min-height:40px;padding:8px 4px;background:none;border:0;border-top:1px solid var(--line-soft);color:var(--fg);font:inherit;text-align:left;cursor:pointer}
+.det{padding:0 4px 6px 24px}.det .li{padding:6px 0}

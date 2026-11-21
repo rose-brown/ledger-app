@@ -7,7 +7,7 @@ import { ROWS, LOTTE } from './fixtures.js';
 // 메모리 시트: { [id]: rows } . 범위는 'A{s}:G{e}' 형태만 다룬다.
 function fakeSheets(files, end = 20) {
   const calls = { set: 0, get: 0, formula: 0 };
-  const parse = a1 => a1.match(/A(\d+):G(\d+)/).slice(1).map(Number);
+  const parse = a1 => a1.match(/A(\d+):[GH](\d+)/).slice(1).map(Number);
   return {
     calls,
     async getValues(id, a1) {
@@ -236,4 +236,19 @@ test('saveMany reports a recovery phase for pending records and no write phase w
   its.forEach((x, i) => store.set(x.clientId, { status: 'pending', year: 2026, start: 11 + i * 2, count: 2, draft: x.draft }));
   await saveMany(margs({ items: its, sheets: fakeSheets(files, 500), store, onPhase: p => phases.push(p) }));
   assert.deepEqual(phases, ['recover']);
+});
+
+test('saved range is A:H', async () => {
+  const files = base(), sheets = fakeSheets(files), store = memStore(), seen = [];
+  const set = sheets.setValues; sheets.setValues = (id, a1, v) => { seen.push(a1); return set(id, a1, v); };
+  await saveReceipt(args({ sheets, store }));
+  assert.deepEqual(seen, ["'1.Transaction'!A11:H19"]);
+});
+test('pending recovery tolerates leading space / missing H from sheet', async () => {
+  const files = base(), sheets = fakeSheets(files), store = memStore();
+  const draft = { ...LOTTE, items: LOTTE.items.map(x => ({ ...x, sub: '장보기' })) };
+  toRows(draft).forEach((row, i) => { files.A[10 + i] = row[7] ? [...row.slice(0, 7), ' ' + row[7]] : row.slice(0, 7); });
+  store.set('c1', { status: 'pending', year: 2026, start: 11, count: 9, draft });
+  const r = await saveReceipt(args({ draft, sheets, store }));
+  assert.equal(sheets.calls.set, 0); assert.equal(r.already, true);
 });

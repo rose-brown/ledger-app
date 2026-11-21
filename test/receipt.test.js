@@ -15,7 +15,8 @@ test('normalize: lotte json → draft equal to LOTTE + flags', () => {
   assert.equal(r.ok, true);
   const { payUnsure, items, ...rest } = r.draft;
   assert.equal(payUnsure, false);
-  assert.deepEqual(items.map(({ unsure, ...x }) => x), LOTTE.items);
+  assert.deepEqual(items.map(({ unsure, sub, ...x }) => x), LOTTE.items);
+  assert.ok(items.every(x => x.sub === ''));
   assert.ok(items.every(x => x.unsure === false));
   const { items: _i, ...lotteRest } = LOTTE;
   assert.deepEqual(rest, lotteRest);
@@ -115,4 +116,19 @@ test('round diff: negative diff and total 0 not adjusted', () => {
 test('round diff: adds to an existing coupon', () => {
   const d = normalize({ ...MART(13840), coupon: 1000 }, CTX).draft;
   assert.equal(d.coupon, 1008); assert.equal(balance(d).diff, 0);
+});
+
+test('normalize: valid subcategory kept, other-category value dropped', () => {
+  const it0 = LOTTE_JSON.items[0];
+  const j = { ...LOTTE_JSON, items: [{ ...it0, category: '식비', subcategory: '장보기' }, { ...it0, category: '식비', subcategory: '피부' }] };
+  const it = normalize(j, CTX).draft.items;
+  assert.equal(it[0].sub, '장보기'); assert.equal(it[1].sub, '');
+});
+test('receiptSchema: item requires subcategory string', () => {
+  const item = receiptSchema(CATS).properties.items.items;
+  assert.equal(item.properties.subcategory.type, 'string');
+  assert.ok(item.required.includes('subcategory'));
+});
+test('prompts list subcategories', () => {
+  assert.match(receiptPrompt(CATS), /카이로·통증/); assert.match(chatPrompt(CATS), /"subcategory":""/);
 });

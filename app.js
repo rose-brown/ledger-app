@@ -5,6 +5,8 @@ import { normalize, chatPrompt, parseAnswer, receiptPrompt, receiptSchema } from
 import { rangeEnd, monthSpend, dayEntries, hasSame, dupFlags } from './src/sheet.js';
 import { saveReceipt, saveMany, TX, IS_CELL } from './src/save.js';
 import { tossPrompt, tossSchema, normalizeToss, tossDraft, payKey } from './src/toss.js';
+import { smsDraft } from './src/sms.js';
+import { subsOf, fixSub, subSpend } from './src/subcat.js';
 import { recognize } from './src/claude.js';
 import { recognize as geminiRecognize } from './src/gemini.js';
 import { initGoogle, getToken, signedIn, sheets, onRetryNotice } from './src/google.js';
@@ -37,7 +39,7 @@ const sheetId = s => (/\/d\/([\w-]+)/.exec(s) || [])[1] || String(s).trim();
 const ERR = {
   BAD_DATE: '날짜를 확인해 주세요.', NO_ITEMS: '품목을 하나 이상 넣어 주세요.',
   BAD_AMOUNT: '금액·할인을 확인해 주세요 (0원 품목, 할인이 금액보다 큰 품목).',
-  BAD_CAT: '모든 품목의 카테고리를 골라 주세요.', NO_PAY: '결제수단을 골라 주세요.',
+  BAD_CAT: '모든 품목의 카테고리를 골라 주세요.', BAD_SUB: '소분류가 카테고리와 맞지 않아요.', NO_PAY: '결제수단을 골라 주세요.',
   YEAR_FILE_MISSING: y => `${y}년 시트가 연결돼 있지 않아요. 설정에서 추가해 주세요.`,
   SHEET_RANGE_EXCEEDED: n => `Income Statement 수식 범위(${n}행)를 넘어요. 시트에서 범위를 늘린 뒤 다시 저장해 주세요.`,
   PENDING_CONFLICT: n => `이전에 저장하던 자리(${n}행)에 다른 행이 있어요. 시트를 확인해 주세요.`,
@@ -57,7 +59,7 @@ async function loadYear(y, force = false) {
   if (U.rows[y] && !force) return U.rows[y];
   const id = S.years[y];
   const end = yearEnd[y] ||= rangeEnd(await sheets.getFormula(id, IS_CELL)) || 12074;
-  U.rows[y] = await sheets.getValues(id, `${TX}!A1:G${end}`);
+  U.rows[y] = await sheets.getValues(id, `${TX}!A1:H${end}`);
   return U.rows[y];
 }
 
@@ -91,7 +93,7 @@ async function showStatement(force = false) {
   U.screen = 'stmt'; U.error = '';
   if (!S.years[U.y] || !signedIn()) { render(); return; }
   U.loading = true; render();
-  try { await loadStmt(U.y, force); } catch (e) { U.error = e.message; }
+  try { await Promise.all([loadStmt(U.y, force), loadYear(U.y, force).catch(() => {})]); } catch (e) { U.error = e.message; }
   U.loading = false; render();
 }
 
@@ -146,11 +148,21 @@ function stmtMonth(st) {
   const { b, saved } = U.budget[U.y] || { b: DEFAULT_BUDGET, saved: false };
   const r = budgetMonth(st, b, m, cur ? { day, days } : null);
   const over = r.left < 0;
+  const rows = U.rows[U.y];
+  const tree = name => {
+    const list = subSpend(rows, m, name);
+    return `<div class="tree">` + (list.map((x, i) => {
+      const key = name + '|' + x.sub, open = U.subRow === key;
+      const det = open ? `<div class="det">${x.rows.slice().sort((a, b) => b.day - a.day).map(r =>
+        `<div class="li sm"><span class="g"><span>${m}/${r.day} ${esc(r.memo || '(메모 없음)')}</span></span><span class="num">${r.amount < 0 ? '−' : ''}${fmt(Math.abs(r.amount))}</span></div>`).join('')}</div>` : '';
+      return `<button class="tr" data-subrow="${esc(key)}" aria-expanded="${open}"><span>${i === list.length - 1 ? '└' : '├'} ${esc(x.sub)} ${open ? '▾' : '▸'}</span><span class="num">${fmt(x.amount)}</span></button>${det}`;
+    }).join('') || '<div class="sm mut" style="padding:8px">이 달 기록이 없어요.</div>') + `</div>`;
+  };
   const gauge = x => {
-    const o = x.left < 0;
-    return `<div class="bg"><div class="rh"><span>${esc(x.name)}</span><span class="num ${o ? 'neg' : 'mut'}">${o ? `${fmt(-x.left)} 초과` : `${fmt(x.left)} 남음`}</span></div>
+    const o = x.left < 0, canOpen = rows && subsOf(x.name).length > 0, open = canOpen && U.subOpen === x.name;
+    return `<div class="bg">${canOpen ? `<button class="gh" data-sub="${esc(x.name)}" aria-expanded="${open}">` : '<div>'}<div class="rh"><span>${esc(x.name)}</span><span class="num ${o ? 'neg' : 'mut'}">${o ? `${fmt(-x.left)} 초과` : `${fmt(x.left)} 남음`}</span></div>
       <div class="trk" aria-hidden="true"><span class="${o ? 'o' : ''}" style="width:${pct(x.spent, x.budget)}%"></span></div>
-      <div class="sm mut num">${x.spent < 0 ? '−' : ''}${fmt(Math.abs(x.spent))} / ${fmt(x.budget)}</div></div>`;
+      <div class="sm mut num">${x.spent < 0 ? '−' : ''}${fmt(Math.abs(x.spent))} / ${fmt(x.budget)}${canOpen ? ` · 소분류 ${open ? '닫기 ▴' : '보기 ▾'}` : ''}</div>${canOpen ? '</button>' : '</div>'}${open ? tree(x.name) : ''}</div>`;
   };
   const group = (title, list) => list.length ? `<h2>${title}</h2>${list.map(gauge).join('')}` : '';
   const inc = st.income.sum.months[m - 1], sp = st.surplus.months[m - 1];
@@ -189,8 +201,8 @@ function stmtYear(st) {
 function calView() {
   const head = `<div class="bar"><button class="ib" data-act="prev" aria-label="이전 달">‹</button>
     <span class="t">${U.y}년 ${U.m}월</span><button class="ib" data-act="next" aria-label="다음 달">›</button>
-    <span class="r">${S.geminiKey ? '<button class="ib" data-act="shootToss" aria-label="토스 캡처">📱</button>' : ''}<button class="ib" data-act="reload" aria-label="새로고침">↻</button><button class="ib" data-act="settings" aria-label="설정">⚙</button></span></div>`;
-  const fab = `<button class="fab" data-act="shoot">${hasKey() ? '📷 영수증 찍기' : '🧾 영수증·토스 넣기'}</button>`;
+    <span class="r">${hasKey() ? '<button class="ib" data-act="sms" aria-label="카드 문자">✉</button>' : ''}${S.geminiKey ? '<button class="ib" data-act="shootToss" aria-label="토스 캡처">📱</button>' : ''}<button class="ib" data-act="reload" aria-label="새로고침">↻</button><button class="ib" data-act="settings" aria-label="설정">⚙</button></span></div>`;
+  const fab = `<button class="fab" data-act="shoot">${hasKey() ? '📷 영수증 찍기·올리기' : '🧾 영수증·토스 넣기'}</button>`;
   if (!ready()) return head + `<div class="pad"><div class="msg warn">처음 쓰려면 설정이 필요해요.</div><button class="btn p" data-act="settings">설정 열기</button></div>`;
   if (!S.years[U.y]) return head + `<div class="pad"><div class="msg warn">${U.y}년 시트가 연결돼 있지 않아요.</div><button class="btn" data-act="settings">설정에서 추가</button></div>` + fab;
   if (!signedIn()) return head + `<div class="pad"><p class="mut">시트를 보려면 Google 로그인이 필요해요.</p><button class="btn p" data-act="login">Google 로그인</button></div>` + fab;
@@ -216,6 +228,10 @@ function calView() {
     <div class="list"><div class="sm mut" style="padding:10px 0 0">${U.m}월 ${U.d}일</div>${items}</div></div>` + fab;
 }
 
+// 소분류 선택. 소분류가 없는 카테고리면 그리지 않는다.
+const subSel = (cat, v, attr) => subsOf(cat).length
+  ? `<select ${attr} data-k="sub" aria-label="소분류"><option value="">소분류 선택 안 함</option>${subsOf(cat).map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>` : '';
+
 function confirmView() {
   const d = U.draft;
   const head = `<div class="bar"><button class="ib" data-act="cancel" aria-label="닫기">✕</button><span class="t">영수증 확인</span>
@@ -230,6 +246,7 @@ function confirmView() {
       </div>
       <div class="row"><select data-it="${i}" data-k="cat" aria-label="카테고리" class="${x.cat ? '' : 'unsure'}">${opt(CATS, x.cat)}</select>
         <button class="btn s" data-act="delItem" data-i="${i}" style="flex:none">삭제</button></div>
+      ${subSel(x.cat, x.sub, `data-it="${i}"`)}
     </div>`).join('');
   return head + `<div class="pad">
     ${U.photoUrl ? `<img class="photo" src="${U.photoUrl}" alt="영수증 사진">` : ''}
@@ -267,9 +284,10 @@ function pasteView() {
       <li>Claude 앱에서 사진·캡처를 첨부하고 질문을 붙여넣어 보내세요.</li>
       <li>Claude 답을 통째로 복사해 아래에 붙여넣으세요.</li>
     </ol>
+    <p class="sm mut">삼성카드 승인 문자(온누리상품권 결제 포함)는 그대로 붙여넣으면 됩니다.</p>
     <div class="row"><button class="btn" data-act="copyPrompt" data-p="receipt">영수증 질문 복사</button>
       <button class="btn" data-act="copyPrompt" data-p="toss">토스 질문 복사</button></div>
-    <textarea id="answer" placeholder="Claude 답 붙여넣기" style="margin-top:12px">${esc(U.answer)}</textarea>
+    <textarea id="answer" placeholder="Claude 답 또는 카드 승인 문자 붙여넣기" style="margin-top:12px">${esc(U.answer)}</textarea>
     <button class="btn p" data-act="loadAnswer" style="width:100%;margin-top:8px">불러오기</button>
     <button class="btn s" data-act="manual" style="width:100%;margin-top:8px">직접 입력</button>
   </div>`;
@@ -290,6 +308,7 @@ function listView() {
       <div class="sm mut">${esc(x.payText || '결제수단 표시 없음')}${x.done ? '<span class="badge">저장됨</span>' : ''}${dup ? '<span class="badge">시트에 같은 거래 있음</span>' : ''}</div>
       <div class="row"><input type="date" data-tx="${i}" data-k="date" value="${esc(x.date)}" aria-label="날짜">
         <select data-tx="${i}" data-k="cat" aria-label="카테고리">${opt(CATS, x.cat)}</select></div>
+      ${subSel(x.cat, x.sub, `data-tx="${i}"`)}
       <select data-tx="${i}" data-k="pay" aria-label="결제수단">${opt(S.pays, x.pay)}</select>
     </div>`;
   }).join('');
@@ -459,6 +478,12 @@ async function onTossPhoto(file) {
 }
 
 function onAnswer(text) {
+  const sms = smsDraft(text, { pays: S.pays, today: today() });
+  if (sms.ok) {
+    if (!S.pays.includes(sms.draft.pay)) { S.pays = [...S.pays, sms.draft.pay]; keep('ledger.settings', S); }
+    U.clientId = crypto.randomUUID(); U.saving = false; U.error = ''; U.answer = ''; U.photoUrl = '';
+    U.draft = sms.draft; toConfirm(); return;
+  }
   const p = parseAnswer(text);
   if (p.ok && Array.isArray(p.json.transactions)) {
     if (!openTossList(p.json)) { U.answer = text; U.error = '토스 거래가 읽히지 않았어요. 캡처를 다시 보내 보세요.'; render(); }
@@ -495,9 +520,11 @@ async function save() {
 $photo.addEventListener('change', () => { const f = $photo.files[0]; $photo.value = ''; if (f) (U.kind === 'toss' ? onTossPhoto : onPhoto)(f); });
 
 $app.addEventListener('click', async e => {
-  const t = e.target.closest('[data-act],[data-day],[data-tab],[data-sv]');
+  const t = e.target.closest('[data-act],[data-day],[data-tab],[data-sv],[data-sub],[data-subrow]');
   if (!t) return;
   if (t.dataset.sv) { U.sview = t.dataset.sv; render(); return; }
+  if (t.dataset.sub) { U.subOpen = U.subOpen === t.dataset.sub ? '' : t.dataset.sub; U.subRow = ''; render(); return; }
+  if (t.dataset.subrow) { U.subRow = U.subRow === t.dataset.subrow ? '' : t.dataset.subrow; render(); return; }
   if (t.dataset.tab) {
     const tab = t.dataset.tab;
     if (tab === U.screen) return;
@@ -529,11 +556,14 @@ $app.addEventListener('click', async e => {
   }
   else if (act === 'shoot') {
     if (!ready()) { U.screen = 'settings'; render(); return; }
-    if (hasKey()) { U.kind = 'receipt'; $photo.setAttribute('capture', 'environment'); $photo.click(); } else { U.screen = 'paste'; U.error = ''; render(); }
+    // capture를 빼면 휴대폰이 카메라·사진 보관함 중 고르게 해 준다.
+    if (hasKey()) { U.kind = 'receipt'; $photo.click(); } else { U.screen = 'paste'; U.error = ''; render(); }
+  } else if (act === 'sms') {
+    if (!ready()) { U.screen = 'settings'; render(); return; }
+    U.screen = 'paste'; U.error = ''; render();
   } else if (act === 'shootToss') {
     if (!ready()) { U.screen = 'settings'; render(); return; }
-    // 토스 캡처는 갤러리의 스크린샷이라 카메라 전용(capture)이면 고를 수 없다.
-    U.kind = 'toss'; $photo.removeAttribute('capture'); $photo.click();
+    U.kind = 'toss'; $photo.click();
   } else if (act === 'copyPrompt') {
     navigator.clipboard.writeText((t.dataset.p === 'toss' ? tossPrompt : chatPrompt)(CATS)).then(() => { t.textContent = '복사했어요 ✓'; }, () => alert('복사하지 못했어요.'));
   } else if (act === 'loadAnswer') onAnswer(document.getElementById('answer').value);
@@ -568,6 +598,7 @@ function onField(e) {
   if (t.dataset.tx && U.list) {
     const x = U.list[+t.dataset.tx], k = t.dataset.k;
     x[k] = k === 'on' ? t.checked : k === 'amount' ? int(t.value) : t.value;
+    if (k === 'cat') { x.sub = fixSub(x.cat, x.sub); if (e.type === 'change') { render(); return; } }
     if (k === 'on' && t.checked) x.force = true; // 중복으로 보여도 직접 켠 거래는 저장한다
     if (k === 'pay' && e.type === 'change') {
       // 같은 결제수단 표기는 기억하고, 이 목록의 빈 칸에도 채운다.
@@ -586,7 +617,11 @@ function onField(e) {
   } else if (t.dataset.it) {
     const it = d.items[+t.dataset.it], k = t.dataset.k;
     it[k] = k === 'amt' || k === 'disc' ? int(t.value) : t.value;
-    if (k === 'cat') { it.unsure = false; t.classList.toggle('unsure', !t.value); t.closest('.item').classList.remove('unsure'); }
+    if (k === 'cat') {
+      it.unsure = false; it.sub = fixSub(it.cat, it.sub);
+      if (e.type === 'change') { render(); return; } // 소분류 목록이 카테고리마다 달라 다시 그린다
+      t.classList.toggle('unsure', !t.value); t.closest('.item').classList.remove('unsure');
+    }
   }
   updateStatus();
 }

@@ -15,7 +15,7 @@ test('normalizeToss: spend checked, transfer unchecked, pay mapped', () => {
   const r = normalizeToss(SHOT, CTX);
   assert.equal(r.ok, true);
   const [a, b, c] = r.list;
-  assert.deepEqual(a, { date: '2026-08-18', merchant: '자판기_KOCES', payText: '삼성카드 & MILEAGE PLATINUM (스카이패스)', pay: '삼성카드', amount: 1350, cat: '식비', on: true });
+  assert.deepEqual(a, { date: '2026-08-18', merchant: '자판기_KOCES', payText: '삼성카드 & MILEAGE PLATINUM (스카이패스)', pay: '삼성카드', amount: 1350, cat: '식비', sub: '', on: true });
   assert.equal(b.on, false);
   assert.equal(c.pay, ''); assert.equal(c.on, true); assert.equal(c.cat, '교통비');
 });
@@ -46,8 +46,8 @@ test('tossDraft → 2 balanced rows', () => {
   const d = tossDraft(x);
   assert.deepEqual(check(d, DEFAULT_PAYS), []);
   assert.deepEqual(toRows(d), [
-    [8, 18, '식비', '', 1350, '', '자판기_KOCES'],
-    [8, 18, '', '삼성카드', '', 1350, '자판기_KOCES'],
+    [8, 18, '식비', '', 1350, '', '자판기_KOCES', ''],
+    [8, 18, '', '삼성카드', '', 1350, '자판기_KOCES', ''],
   ]);
 });
 
@@ -59,7 +59,7 @@ test('tossPrompt mentions transactions keys', () => {
 test('tossSchema: transaction fields, kind and category enums', () => {
   const s = tossSchema(CATS), it = s.properties.transactions.items;
   assert.deepEqual(s.required, ['transactions']);
-  assert.deepEqual(it.required, ['date', 'merchant', 'payment', 'amount', 'kind', 'category']);
+  assert.deepEqual(it.required, ['date', 'merchant', 'payment', 'amount', 'kind', 'category', 'subcategory']);
   assert.deepEqual(it.properties.kind.enum, ['spend', 'income', 'transfer']);
   assert.deepEqual(it.properties.category.enum, CATS);
   assert.equal(it.properties.amount.type, 'integer');
@@ -76,4 +76,15 @@ test('gemini-shaped toss answer → 4 spend rows totalling 13,800 (11/9 capture)
   assert.equal(r.list.length, 4);
   assert.equal(r.list.reduce((a, x) => a + x.amount, 0), 13800);
   assert.ok(r.list.every(x => x.on && x.pay === '삼성카드' && x.date === '2026-11-09'));
+});
+
+test('normalizeToss + tossDraft carry sub; other-category sub dropped', () => {
+  const t = SHOT.transactions[0];
+  const mk = sub => normalizeToss({ transactions: [{ ...t, category: '식비', subcategory: sub }] }, CTX).list[0];
+  assert.equal(mk('간식').sub, '간식'); assert.equal(tossDraft(mk('간식')).items[0].sub, '간식');
+  assert.equal(mk('피부').sub, '');
+});
+test('tossSchema: subcategory required', () => {
+  const it = tossSchema(CATS).properties.transactions.items;
+  assert.ok(it.required.includes('subcategory'));
 });
