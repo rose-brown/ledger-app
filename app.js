@@ -6,6 +6,7 @@ import { rangeEnd, monthSpend, dayEntries, hasSame, dupFlags } from './src/sheet
 import { saveReceipt, saveMany, TX, IS_CELL } from './src/save.js';
 import { tossPrompt, tossSchema, normalizeToss, tossDraft, payKey } from './src/toss.js';
 import { smsDraft } from './src/sms.js';
+import { subsOf, fixSub, subSpend } from './src/subcat.js';
 import { recognize } from './src/claude.js';
 import { recognize as geminiRecognize } from './src/gemini.js';
 import { initGoogle, getToken, signedIn, sheets, onRetryNotice } from './src/google.js';
@@ -38,7 +39,7 @@ const sheetId = s => (/\/d\/([\w-]+)/.exec(s) || [])[1] || String(s).trim();
 const ERR = {
   BAD_DATE: '날짜를 확인해 주세요.', NO_ITEMS: '품목을 하나 이상 넣어 주세요.',
   BAD_AMOUNT: '금액·할인을 확인해 주세요 (0원 품목, 할인이 금액보다 큰 품목).',
-  BAD_CAT: '모든 품목의 카테고리를 골라 주세요.', NO_PAY: '결제수단을 골라 주세요.',
+  BAD_CAT: '모든 품목의 카테고리를 골라 주세요.', BAD_SUB: '소분류가 카테고리와 맞지 않아요.', NO_PAY: '결제수단을 골라 주세요.',
   YEAR_FILE_MISSING: y => `${y}년 시트가 연결돼 있지 않아요. 설정에서 추가해 주세요.`,
   SHEET_RANGE_EXCEEDED: n => `Income Statement 수식 범위(${n}행)를 넘어요. 시트에서 범위를 늘린 뒤 다시 저장해 주세요.`,
   PENDING_CONFLICT: n => `이전에 저장하던 자리(${n}행)에 다른 행이 있어요. 시트를 확인해 주세요.`,
@@ -58,7 +59,7 @@ async function loadYear(y, force = false) {
   if (U.rows[y] && !force) return U.rows[y];
   const id = S.years[y];
   const end = yearEnd[y] ||= rangeEnd(await sheets.getFormula(id, IS_CELL)) || 12074;
-  U.rows[y] = await sheets.getValues(id, `${TX}!A1:G${end}`);
+  U.rows[y] = await sheets.getValues(id, `${TX}!A1:H${end}`);
   return U.rows[y];
 }
 
@@ -92,7 +93,7 @@ async function showStatement(force = false) {
   U.screen = 'stmt'; U.error = '';
   if (!S.years[U.y] || !signedIn()) { render(); return; }
   U.loading = true; render();
-  try { await loadStmt(U.y, force); } catch (e) { U.error = e.message; }
+  try { await Promise.all([loadStmt(U.y, force), loadYear(U.y, force).catch(() => {})]); } catch (e) { U.error = e.message; }
   U.loading = false; render();
 }
 
@@ -147,11 +148,21 @@ function stmtMonth(st) {
   const { b, saved } = U.budget[U.y] || { b: DEFAULT_BUDGET, saved: false };
   const r = budgetMonth(st, b, m, cur ? { day, days } : null);
   const over = r.left < 0;
+  const rows = U.rows[U.y];
+  const tree = name => {
+    const list = subSpend(rows, m, name);
+    return `<div class="tree">` + (list.map((x, i) => {
+      const key = name + '|' + x.sub, open = U.subRow === key;
+      const det = open ? `<div class="det">${x.rows.slice().sort((a, b) => b.day - a.day).map(r =>
+        `<div class="li sm"><span class="g"><span>${m}/${r.day} ${esc(r.memo || '(메모 없음)')}</span></span><span class="num">${r.amount < 0 ? '−' : ''}${fmt(Math.abs(r.amount))}</span></div>`).join('')}</div>` : '';
+      return `<button class="tr" data-subrow="${esc(key)}" aria-expanded="${open}"><span>${i === list.length - 1 ? '└' : '├'} ${esc(x.sub)} ${open ? '▾' : '▸'}</span><span class="num">${fmt(x.amount)}</span></button>${det}`;
+    }).join('') || '<div class="sm mut" style="padding:8px">이 달 기록이 없어요.</div>') + `</div>`;
+  };
   const gauge = x => {
-    const o = x.left < 0;
-    return `<div class="bg"><div class="rh"><span>${esc(x.name)}</span><span class="num ${o ? 'neg' : 'mut'}">${o ? `${fmt(-x.left)} 초과` : `${fmt(x.left)} 남음`}</span></div>
+    const o = x.left < 0, canOpen = rows && subsOf(x.name).length > 0, open = canOpen && U.subOpen === x.name;
+    return `<div class="bg">${canOpen ? `<button class="gh" data-sub="${esc(x.name)}" aria-expanded="${open}">` : '<div>'}<div class="rh"><span>${esc(x.name)}</span><span class="num ${o ? 'neg' : 'mut'}">${o ? `${fmt(-x.left)} 초과` : `${fmt(x.left)} 남음`}</span></div>
       <div class="trk" aria-hidden="true"><span class="${o ? 'o' : ''}" style="width:${pct(x.spent, x.budget)}%"></span></div>
-      <div class="sm mut num">${x.spent < 0 ? '−' : ''}${fmt(Math.abs(x.spent))} / ${fmt(x.budget)}</div></div>`;
+      <div class="sm mut num">${x.spent < 0 ? '−' : ''}${fmt(Math.abs(x.spent))} / ${fmt(x.budget)}${canOpen ? ` · 소분류 ${open ? '닫기 ▴' : '보기 ▾'}` : ''}</div>${canOpen ? '</button>' : '</div>'}${open ? tree(x.name) : ''}</div>`;
   };
   const group = (title, list) => list.length ? `<h2>${title}</h2>${list.map(gauge).join('')}` : '';
   const inc = st.income.sum.months[m - 1], sp = st.surplus.months[m - 1];
@@ -217,6 +228,10 @@ function calView() {
     <div class="list"><div class="sm mut" style="padding:10px 0 0">${U.m}월 ${U.d}일</div>${items}</div></div>` + fab;
 }
 
+// 소분류 선택. 소분류가 없는 카테고리면 그리지 않는다.
+const subSel = (cat, v, attr) => subsOf(cat).length
+  ? `<select ${attr} data-k="sub" aria-label="소분류"><option value="">소분류 선택 안 함</option>${subsOf(cat).map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>` : '';
+
 function confirmView() {
   const d = U.draft;
   const head = `<div class="bar"><button class="ib" data-act="cancel" aria-label="닫기">✕</button><span class="t">영수증 확인</span>
@@ -231,6 +246,7 @@ function confirmView() {
       </div>
       <div class="row"><select data-it="${i}" data-k="cat" aria-label="카테고리" class="${x.cat ? '' : 'unsure'}">${opt(CATS, x.cat)}</select>
         <button class="btn s" data-act="delItem" data-i="${i}" style="flex:none">삭제</button></div>
+      ${subSel(x.cat, x.sub, `data-it="${i}"`)}
     </div>`).join('');
   return head + `<div class="pad">
     ${U.photoUrl ? `<img class="photo" src="${U.photoUrl}" alt="영수증 사진">` : ''}
@@ -292,6 +308,7 @@ function listView() {
       <div class="sm mut">${esc(x.payText || '결제수단 표시 없음')}${x.done ? '<span class="badge">저장됨</span>' : ''}${dup ? '<span class="badge">시트에 같은 거래 있음</span>' : ''}</div>
       <div class="row"><input type="date" data-tx="${i}" data-k="date" value="${esc(x.date)}" aria-label="날짜">
         <select data-tx="${i}" data-k="cat" aria-label="카테고리">${opt(CATS, x.cat)}</select></div>
+      ${subSel(x.cat, x.sub, `data-tx="${i}"`)}
       <select data-tx="${i}" data-k="pay" aria-label="결제수단">${opt(S.pays, x.pay)}</select>
     </div>`;
   }).join('');
@@ -503,9 +520,11 @@ async function save() {
 $photo.addEventListener('change', () => { const f = $photo.files[0]; $photo.value = ''; if (f) (U.kind === 'toss' ? onTossPhoto : onPhoto)(f); });
 
 $app.addEventListener('click', async e => {
-  const t = e.target.closest('[data-act],[data-day],[data-tab],[data-sv]');
+  const t = e.target.closest('[data-act],[data-day],[data-tab],[data-sv],[data-sub],[data-subrow]');
   if (!t) return;
   if (t.dataset.sv) { U.sview = t.dataset.sv; render(); return; }
+  if (t.dataset.sub) { U.subOpen = U.subOpen === t.dataset.sub ? '' : t.dataset.sub; U.subRow = ''; render(); return; }
+  if (t.dataset.subrow) { U.subRow = U.subRow === t.dataset.subrow ? '' : t.dataset.subrow; render(); return; }
   if (t.dataset.tab) {
     const tab = t.dataset.tab;
     if (tab === U.screen) return;
@@ -579,6 +598,7 @@ function onField(e) {
   if (t.dataset.tx && U.list) {
     const x = U.list[+t.dataset.tx], k = t.dataset.k;
     x[k] = k === 'on' ? t.checked : k === 'amount' ? int(t.value) : t.value;
+    if (k === 'cat') { x.sub = fixSub(x.cat, x.sub); if (e.type === 'change') { render(); return; } }
     if (k === 'on' && t.checked) x.force = true; // 중복으로 보여도 직접 켠 거래는 저장한다
     if (k === 'pay' && e.type === 'change') {
       // 같은 결제수단 표기는 기억하고, 이 목록의 빈 칸에도 채운다.
@@ -597,7 +617,11 @@ function onField(e) {
   } else if (t.dataset.it) {
     const it = d.items[+t.dataset.it], k = t.dataset.k;
     it[k] = k === 'amt' || k === 'disc' ? int(t.value) : t.value;
-    if (k === 'cat') { it.unsure = false; t.classList.toggle('unsure', !t.value); t.closest('.item').classList.remove('unsure'); }
+    if (k === 'cat') {
+      it.unsure = false; it.sub = fixSub(it.cat, it.sub);
+      if (e.type === 'change') { render(); return; } // 소분류 목록이 카테고리마다 달라 다시 그린다
+      t.classList.toggle('unsure', !t.value); t.closest('.item').classList.remove('unsure');
+    }
   }
   updateStatus();
 }
