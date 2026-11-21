@@ -5,6 +5,7 @@ import { normalize, chatPrompt, parseAnswer, receiptPrompt, receiptSchema } from
 import { rangeEnd, monthSpend, dayEntries, hasSame, dupFlags } from './src/sheet.js';
 import { saveReceipt, saveMany, TX, IS_CELL } from './src/save.js';
 import { tossPrompt, tossSchema, normalizeToss, tossDraft, payKey } from './src/toss.js';
+import { smsDraft } from './src/sms.js';
 import { recognize } from './src/claude.js';
 import { recognize as geminiRecognize } from './src/gemini.js';
 import { initGoogle, getToken, signedIn, sheets, onRetryNotice } from './src/google.js';
@@ -189,7 +190,7 @@ function stmtYear(st) {
 function calView() {
   const head = `<div class="bar"><button class="ib" data-act="prev" aria-label="이전 달">‹</button>
     <span class="t">${U.y}년 ${U.m}월</span><button class="ib" data-act="next" aria-label="다음 달">›</button>
-    <span class="r">${S.geminiKey ? '<button class="ib" data-act="shootToss" aria-label="토스 캡처">📱</button>' : ''}<button class="ib" data-act="reload" aria-label="새로고침">↻</button><button class="ib" data-act="settings" aria-label="설정">⚙</button></span></div>`;
+    <span class="r">${hasKey() ? '<button class="ib" data-act="sms" aria-label="카드 문자">✉</button>' : ''}${S.geminiKey ? '<button class="ib" data-act="shootToss" aria-label="토스 캡처">📱</button>' : ''}<button class="ib" data-act="reload" aria-label="새로고침">↻</button><button class="ib" data-act="settings" aria-label="설정">⚙</button></span></div>`;
   const fab = `<button class="fab" data-act="shoot">${hasKey() ? '📷 영수증 찍기·올리기' : '🧾 영수증·토스 넣기'}</button>`;
   if (!ready()) return head + `<div class="pad"><div class="msg warn">처음 쓰려면 설정이 필요해요.</div><button class="btn p" data-act="settings">설정 열기</button></div>`;
   if (!S.years[U.y]) return head + `<div class="pad"><div class="msg warn">${U.y}년 시트가 연결돼 있지 않아요.</div><button class="btn" data-act="settings">설정에서 추가</button></div>` + fab;
@@ -267,9 +268,10 @@ function pasteView() {
       <li>Claude 앱에서 사진·캡처를 첨부하고 질문을 붙여넣어 보내세요.</li>
       <li>Claude 답을 통째로 복사해 아래에 붙여넣으세요.</li>
     </ol>
+    <p class="sm mut">삼성카드 승인 문자(온누리상품권 결제 포함)는 그대로 붙여넣으면 됩니다.</p>
     <div class="row"><button class="btn" data-act="copyPrompt" data-p="receipt">영수증 질문 복사</button>
       <button class="btn" data-act="copyPrompt" data-p="toss">토스 질문 복사</button></div>
-    <textarea id="answer" placeholder="Claude 답 붙여넣기" style="margin-top:12px">${esc(U.answer)}</textarea>
+    <textarea id="answer" placeholder="Claude 답 또는 카드 승인 문자 붙여넣기" style="margin-top:12px">${esc(U.answer)}</textarea>
     <button class="btn p" data-act="loadAnswer" style="width:100%;margin-top:8px">불러오기</button>
     <button class="btn s" data-act="manual" style="width:100%;margin-top:8px">직접 입력</button>
   </div>`;
@@ -459,6 +461,12 @@ async function onTossPhoto(file) {
 }
 
 function onAnswer(text) {
+  const sms = smsDraft(text, { pays: S.pays, today: today() });
+  if (sms.ok) {
+    if (!S.pays.includes(sms.draft.pay)) { S.pays = [...S.pays, sms.draft.pay]; keep('ledger.settings', S); }
+    U.clientId = crypto.randomUUID(); U.saving = false; U.error = ''; U.answer = ''; U.photoUrl = '';
+    U.draft = sms.draft; toConfirm(); return;
+  }
   const p = parseAnswer(text);
   if (p.ok && Array.isArray(p.json.transactions)) {
     if (!openTossList(p.json)) { U.answer = text; U.error = '토스 거래가 읽히지 않았어요. 캡처를 다시 보내 보세요.'; render(); }
@@ -531,6 +539,9 @@ $app.addEventListener('click', async e => {
     if (!ready()) { U.screen = 'settings'; render(); return; }
     // capture를 빼면 휴대폰이 카메라·사진 보관함 중 고르게 해 준다.
     if (hasKey()) { U.kind = 'receipt'; $photo.click(); } else { U.screen = 'paste'; U.error = ''; render(); }
+  } else if (act === 'sms') {
+    if (!ready()) { U.screen = 'settings'; render(); return; }
+    U.screen = 'paste'; U.error = ''; render();
   } else if (act === 'shootToss') {
     if (!ready()) { U.screen = 'settings'; render(); return; }
     U.kind = 'toss'; $photo.click();
