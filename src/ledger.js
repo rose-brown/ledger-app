@@ -1,4 +1,5 @@
 // 영수증 초안 → 1.Transaction 행. 프로토타입 alloc()/balance()/rows()에서 옮김.
+import { fixSub } from './subcat.js';
 
 export const CATS = ['통신비', '보험료', '교통비', '주거비', '기부금', '세금과공과', '식비', '경조사비',
   '여가비', '쇼핑', '생활비', '병원비', '교육', '이월금', '기타 지출'];
@@ -26,15 +27,15 @@ export function balance(d) {
   return { debit, credit, diff: debit - credit };
 }
 
-// [월, 일, 차변, 대변, 차변금액, 대변금액, 메모] — 쓰지 않는 칸은 ''.
+// [월, 일, 차변, 대변, 차변금액, 대변금액, 메모, 소분류] — 쓰지 않는 칸은 ''.
 export function toRows(d) {
   const m = Number(d.date.slice(5, 7)), day = Number(d.date.slice(8, 10));
-  const dr = (cat, e, memo) => [m, day, cat, '', e, '', memo];
-  const cr = (acct, f, memo) => [m, day, '', acct, '', f, memo];
+  const dr = (cat, e, memo, sub = '') => [m, day, cat, '', e, '', memo, sub];
+  const cr = (acct, f, memo, sub = '') => [m, day, '', acct, '', f, memo, sub];
   const R = [];
   d.items.forEach(x => {
-    R.push(dr(x.cat, x.amt, x.name));
-    if (x.disc) R.push(cr(x.cat, x.disc, x.name + ' 할인'));
+    R.push(dr(x.cat, x.amt, x.name, x.sub || ''));
+    if (x.disc) R.push(cr(x.cat, x.disc, x.name + ' 할인', x.sub || ''));
   });
   const a = alloc(d.items, d.coupon);
   for (const c in a) if (a[c]) R.push(cr(c, a[c], '쿠폰 할인 배분'));
@@ -55,6 +56,7 @@ export function check(d, pays) {
   if (!d.items.length) err.push('NO_ITEMS');
   if (d.items.some(x => !(x.amt > 0) || x.disc < 0 || x.disc > x.amt) || !(d.amount > 0) || d.coupon < 0) err.push('BAD_AMOUNT');
   if (d.items.some(x => !CATS.includes(x.cat))) err.push('BAD_CAT');
+  if (d.items.some(x => x.sub && fixSub(x.cat, x.sub) !== x.sub)) err.push('BAD_SUB');
   if (!pays.includes(d.pay)) err.push('NO_PAY');
   if (balance(d).diff !== 0) err.push('BAD_BALANCE');
   return err;
