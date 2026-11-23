@@ -24,7 +24,7 @@ export async function saveReceipt({ draft, clientId, sheets, store, yearIds, pay
   const write = async start => {
     const end = start + count - 1;
     store.set(clientId, { status: 'pending', year, start, count, draft });
-    await sheets.setValues(id, `${TX}!A${start}:H${end}`, rows);
+    await sheets.setValues(id, `${TX}!A${start}:I${end}`, rows);
     store.set(clientId, { status: 'done', year, start, count });
     return { ok: true, year, start, count, already: false };
   };
@@ -32,7 +32,7 @@ export async function saveReceipt({ draft, clientId, sheets, store, yearIds, pay
   // 끝났는지 모르는 이전 저장: 그때 쓴 연도 파일·자리를 본다. 비어 있으면 처음부터 다시.
   if (rec && rec.status === 'pending') {
     const prevId = yearIds[rec.year];
-    const got = prevId ? await sheets.getValues(prevId, `${TX}!A${rec.start}:H${rec.start + rec.count - 1}`) : [];
+    const got = prevId ? await sheets.getValues(prevId, `${TX}!A${rec.start}:I${rec.start + rec.count - 1}`) : [];
     // F열은 미리 채워진 수식(값 0)이 있으니 빈 줄 판정에서 뺀다.
     const empty = got.every(r => !r || r.every((v, k) => k === 5 || v === '' || v == null));
     if (!empty) {
@@ -80,7 +80,7 @@ export async function saveMany({ items, sheets, store, yearIds, pays, onPhase = 
     const list = pend[y], id = yearIds[y];
     onPhase('recover');
     const lo = Math.min(...list.map(t => t.rec.start)), hi = Math.max(...list.map(t => t.rec.start + t.rec.count - 1));
-    const got = id ? await sheets.getValues(id, `${TX}!A${lo}:H${hi}`) : [];
+    const got = id ? await sheets.getValues(id, `${TX}!A${lo}:I${hi}`) : [];
     for (const t of list) {
       const part = got.slice(t.rec.start - lo, t.rec.start - lo + t.rec.count);
       if (emptyRows(part)) continue;
@@ -108,7 +108,7 @@ export async function saveMany({ items, sheets, store, yearIds, pays, onPhase = 
       store.set(t.clientId, { status: 'pending', year: Number(y), start: t.start, count: t.rows.length, draft: t.draft });
     });
     onPhase('write');
-    await sheets.setValues(id, `${TX}!A${first}:H${end}`, g.flatMap(t => t.rows));
+    await sheets.setValues(id, `${TX}!A${first}:I${end}`, g.flatMap(t => t.rows));
     g.forEach(t => {
       store.set(t.clientId, { status: 'done', year: Number(y), start: t.start, count: t.rows.length });
       saved.push(t.clientId);

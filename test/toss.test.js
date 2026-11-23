@@ -46,8 +46,8 @@ test('tossDraft → 2 balanced rows', () => {
   const d = tossDraft(x);
   assert.deepEqual(check(d, DEFAULT_PAYS), []);
   assert.deepEqual(toRows(d), [
-    [8, 18, '식비', '', 1350, '', '자판기_KOCES', ''],
-    [8, 18, '', '삼성카드', '', 1350, '자판기_KOCES', ''],
+    [8, 18, '식비', '', 1350, '', '자판기_KOCES', '', ''],
+    [8, 18, '', '삼성카드', '', 1350, '자판기_KOCES', '', ''],
   ]);
 });
 

@@ -38,12 +38,14 @@ export function monthSpend(rows, month) {
 }
 
 // 그날 행을 위에서부터 읽어 결제 대변 행(C 빈 칸, D가 카테고리 아님)에서 끊어 거래로 묶는다.
-export function dayEntries(rows, month, day) {
+export function dayEntries(rows, month, day, { withRows = false } = {}) {
   const out = [];
   let group = [];
+  const h = Math.max(0, headerRow(rows));
   const flush = payRow => {
     const net = {}, off = {};
-    for (const r of group) {
+    for (const item of group) {
+      const r = item.r;
       if (CATS.includes(r[2])) net[r[2]] = (net[r[2]] || 0) + num(r[4]);
       if (CATS.includes(r[3])) net[r[3]] = (net[r[3]] || 0) - num(r[5]);
       if (FORBIDDEN.includes(r[2])) off[r[2]] = (off[r[2]] || 0) + num(r[4]);
@@ -51,18 +53,33 @@ export function dayEntries(rows, month, day) {
     const counted = Object.keys(net).length > 0;
     const map = counted ? net : off;
     const cats = Object.keys(map).sort((a, b) => map[b] - map[a]);
-    if (cats.length) out.push({
-      merchant: String((payRow && payRow[6]) || group[0][6] || ''),
-      cat: cats[0] + (cats.length > 1 ? ` 외 ${cats.length - 1}` : ''),
-      pay: payRow ? payRow[3] : '',
-      amount: cats.reduce((a, c) => a + map[c], 0),
-      counted,
-    });
+    if (cats.length) {
+      const entry = {
+        merchant: String((payRow && payRow[6]) || group[0].r[6] || ''),
+        cat: cats[0] + (cats.length > 1 ? ` 외 ${cats.length - 1}` : ''),
+        pay: payRow ? payRow[3] : '',
+        amount: cats.reduce((a, c) => a + map[c], 0),
+        counted,
+      };
+      if (withRows) {
+        entry.startRow = group[0].idx + 1;
+        entry.endRow = group[group.length - 1].idx + 1;
+        entry.rawRows = group.map(g => ({ lineNo: g.idx + 1, row: [...g.r] }));
+        const firstDebit = group.find(item => item.r[2] && !item.r[3]);
+        entry.sub = String((firstDebit ? firstDebit.r[7] : '') ?? '').trim();
+        entry.memo = String(group[0].r[8] || (firstDebit ? firstDebit.r[8] : '') || '');
+        if (!entry.memo && firstDebit && firstDebit.r[6] && firstDebit.r[6] !== entry.merchant) {
+          entry.memo = String(firstDebit.r[6]);
+        }
+      }
+      out.push(entry);
+    }
     group = [];
   };
-  for (const r of rows.slice(Math.max(0, headerRow(rows)))) {
+  for (let i = h; i < rows.length; i++) {
+    const r = rows[i];
     if (!r || num(r[0]) !== month || num(r[1]) !== day) continue;
-    group.push(r);
+    group.push({ idx: i, r });
     if (!r[2] && r[3] && !CATS.includes(r[3])) flush(r);
   }
   if (group.length) flush(null);

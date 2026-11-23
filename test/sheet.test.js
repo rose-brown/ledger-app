@@ -86,3 +86,10 @@ test('dupFlags: each year is matched against its own rows; string numbers from t
   const rows = { 2025: [['12', '31', '', '삼성카드', '', '3000', 'm']], 2026: [] };
   assert.deepEqual(dupFlags([it('2025-12-31', '삼성카드', 3000), it('2026-12-31', '삼성카드', 3000)], rows), [true, false]);
 });
+
+test('dayEntries withRows: memo from I, sub from H', async () => {
+  const { dayEntries } = await import('../src/sheet.js');
+  const rows = [['month'], [11, 5, '식비', '', 9000, '', '김밥', ' 간식', '친구랑'], [11, 5, '', '삼성카드', '', 9000, '분식집', '', '친구랑']];
+  const [e] = dayEntries(rows, 11, 5, { withRows: true });
+  assert.equal(e.memo, '친구랑'); assert.equal(e.sub, '간식');
+});

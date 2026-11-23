@@ -6,9 +6,9 @@ import { LOTTE, EMART } from './fixtures.js';
 test('toRows: lotte receipt → 9 rows', () => {
   const r = toRows(LOTTE);
   assert.equal(r.length, 9);
-  assert.deepEqual(r[0], [10, 26, '식비', '', 9980, '', '백설 알룰로스 분말 400', '']);
-  assert.deepEqual(r[1], [10, 26, '', '식비', '', 3000, '백설 알룰로스 분말 400 할인', '']);
-  assert.deepEqual(r[8], [10, 26, '', '삼성카드', '', 15780, '롯데백화점 본점', '']);
+  assert.deepEqual(r[0], [10, 26, '식비', '', 9980, '', '백설 알룰로스 분말 400', '', '']);
+  assert.deepEqual(r[1], [10, 26, '', '식비', '', 3000, '백설 알룰로스 분말 400 할인', '', '']);
+  assert.deepEqual(r[8], [10, 26, '', '삼성카드', '', 15780, '롯데백화점 본점', '', '']);
 });
 
 test('balance: lotte 22780 = 22780', () => {
@@ -74,12 +74,20 @@ test('toRows: sub on item debit and its discount row only', () => {
   assert.ok(r.filter(x => x[6] === '쿠폰 할인 배분').every(x => x[7] === ''));
   assert.equal(r.at(-1)[7], '');
 });
-test('toRows: item without sub field → every row has 8 cells, H empty', () => {
-  assert.ok(toRows(LOTTE).every(x => x.length === 8 && x[7] === ''));
+test('toRows: item without sub field → every row has 9 cells, H empty', () => {
+  assert.ok(toRows(LOTTE).every(x => x.length === 9 && x[7] === ''));
 });
 test('check: sub from another category → BAD_SUB, empty sub ok', () => {
   const bad = { ...LOTTE, items: LOTTE.items.map(x => ({ ...x, sub: '피부' })) };
   assert.ok(check(bad, DEFAULT_PAYS).includes('BAD_SUB'));
   const ok = { ...LOTTE, items: LOTTE.items.map(x => ({ ...x, sub: '' })) };
   assert.deepEqual(check(ok, DEFAULT_PAYS), []);
+});
+
+test('toRows: G=적요, H=소분류, I=메모 (memo on every row, sub only on item rows)', () => {
+  const d = { ...LOTTE, memo: '친구랑', items: LOTTE.items.map(x => ({ ...x, sub: '장보기' })) };
+  const r = toRows(d);
+  assert.deepEqual(r[0].slice(6), ['백설 알룰로스 분말 400', '장보기', '친구랑']);
+  assert.deepEqual(r[1].slice(6), ['백설 알룰로스 분말 400 할인', '장보기', '친구랑']);
+  assert.deepEqual(r.at(-1).slice(6), ['롯데백화점 본점', '', '친구랑']);
 });

@@ -1,6 +1,6 @@
-// 브라우저 전용: Google 로그인(Identity Services 토큰 모델) + Sheets API v4.
+// 브라우저 전용: Google 로그인(Identity Services 토큰 모델) + Sheets API v4 + Drive API v3.
 import { fetchRetry } from './retry.js';
-const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+const SCOPE = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file';
 const API = 'https://sheets.googleapis.com/v4/spreadsheets';
 const TOKEN_KEY = 'ledger.gtoken';
 
@@ -100,4 +100,132 @@ export const sheets = {
       body: JSON.stringify({ requests: [{ addSheet: { properties: { title } } }] }),
     }, '시트 추가');
   },
+  async getSheetId(id, title) {
+    const b = await call(`${API}/${encodeURIComponent(id)}?fields=sheets.properties(sheetId,title)`, {}, '시트 정보 확인');
+    const s = (b.sheets || []).find(x => x.properties.title === title);
+    return s ? s.properties.sheetId : null;
+  },
+  async deleteRows(id, title, startRow, endRow) {
+    const sheetId = await this.getSheetId(id, title);
+    if (sheetId == null) throw new Error(`${title} 시트를 찾을 수 없어요`);
+    await call(`${API}/${encodeURIComponent(id)}:batchUpdate`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        requests: [{
+          deleteDimension: {
+            range: {
+              sheetId,
+              dimension: 'ROWS',
+              startIndex: startRow - 1,
+              endIndex: endRow,
+            },
+          },
+        }],
+      }),
+    }, '행 삭제');
+  },
 };
+
+// Google Drive에 영수증 사진 업로드 (날짜_가맹점_금액 규칙)
+export async function uploadReceiptToDrive({ date, merchant, amount, dataUrl, folderName = '영수증 가계부' }) {
+  const token = await getToken();
+  const DRIVE_API = 'https://www.googleapis.com/drive/v3/files';
+  const UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
+
+  // 1. 폴더 검색
+  const q = `name = '${folderName}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+  const listRes = await fetch(`${DRIVE_API}?q=${encodeURIComponent(q)}&fields=files(id,name)`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  const listData = await listRes.json().catch(() => ({}));
+  let folderId = listData.files?.[0]?.id;
+
+  // 없으면 폴더 생성
+  if (!folderId) {
+    const createRes = await fetch(DRIVE_API, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        name: folderName,
+        mimeType: 'application/vnd.google-apps.folder'
+      })
+    });
+    const folderData = await createRes.json().catch(() => ({}));
+    folderId = folderData.id;
+  }
+
+  // 2. 파일명 규칙: YYYYMMDD_가맹점_금액.jpg (예: 20261114_까치네분식_13000원.jpg)
+  const dStr = (date || '').replace(/-/g, '');
+  const mStr = (merchant || '영수증').replace(/[/\\?%*:|"<>]/g, '_');
+  const aStr = amount ? `${amount}원` : '';
+  const fileName = `${dStr}_${mStr}${aStr ? '_' + aStr : ''}.jpg`;
+
+  // 3. DataURL -> Blob
+  const res = await fetch(dataUrl);
+  const blob = await res.blob();
+
+  // 4. Multipart upload
+  const metadata = {
+    name: fileName,
+    parents: folderId ? [folderId] : []
+  };
+
+  const boundary = 'foo_bar_baz_' + Date.now();
+  const delimiter = '\r\n--' + boundary + '\r\n';
+  const closeDelimiter = '\r\n--' + boundary + '--';
+
+  const reader = new FileReader();
+  const base64Data = await new Promise((resolve) => {
+    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+    reader.readAsDataURL(blob);
+  });
+
+  const multipartRequestBody =
+    delimiter +
+    'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+    JSON.stringify(metadata) +
+    delimiter +
+    'Content-Type: image/jpeg\r\n' +
+    'Content-Transfer-Encoding: base64\r\n\r\n' +
+    base64Data +
+    closeDelimiter;
+
+  const uploadRes = await fetch(UPLOAD_API, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': `multipart/related; boundary=${boundary}`
+    },
+    body: multipartRequestBody
+  });
+
+  if (!uploadRes.ok) {
+    const err = await uploadRes.json().catch(() => ({}));
+    throw new Error(`Drive 업로드 실패: ${err.error?.message || uploadRes.statusText}`);
+  }
+
+  const uploadedFile = await uploadRes.json();
+  return { ok: true, fileName, fileId: uploadedFile.id };
+}
+
+// Google Drive에 저장된 파일 이름 수정
+export async function renameDriveFile(fileId, newName) {
+  if (!fileId || !newName) return;
+  const token = await getToken();
+  const DRIVE_API = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`;
+  const res = await fetch(DRIVE_API, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ name: newName })
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    console.warn('Drive 파일 이름 변경 실패:', err.error?.message || res.statusText);
+  }
+}
