@@ -116,6 +116,10 @@ function render() {
     + (['cal', 'stmt', 'settings'].includes(U.screen) ? tabBar() : '');
   if (U.screen === 'list') updateListFoot();
   if (U.screen === 'confirm') updateStatus();
+  if (U.screen === 'stmt') { // 날짜 줄은 다시 그려지면 맨 앞으로 돌아가므로 선택일을 가운데로 (세로 스크롤은 건드리지 않음)
+    const s = $app.querySelector('.dstrip'), b = s && s.querySelector('.dy[aria-pressed="true"]');
+    if (b) s.scrollLeft = b.offsetLeft - (s.clientWidth - b.offsetWidth) / 2 - s.offsetLeft;
+  }
 }
 
 function tabBar() {
@@ -152,7 +156,7 @@ function stmtMonth(st) {
   const { b, saved } = U.budget[U.y] || { b: DEFAULT_BUDGET, saved: false };
   const rows = U.rows[U.y];
   const daily = rows ? catDaily(rows, m, days) : null; // 행을 못 읽었으면 기존 월 합계 화면
-  const sday = Math.min(days, Math.max(1, U.sday || days));
+  const sday = Math.min(cur ? day : days, Math.max(1, U.sday || days));
   const r = daily ? budgetAsOf(st, b, daily, m, sday, days) : budgetMonth(st, b, m, cur ? { day, days } : null);
   const over = r.left < 0;
   const tree = name => {
@@ -1051,7 +1055,10 @@ $app.addEventListener('click', async e => {
     if (tab === 'cal') showCalendar(); else if (tab === 'stmt') showStatement(); else { U.screen = 'settings'; render(); }
     return;
   }
-  if (t.dataset.sday) { U.sday = +t.dataset.sday; U.subRow = ''; render(); return; }
+  if (t.dataset.sday) {
+    const tt = today(), isCur = +tt.slice(0, 4) === U.y && +tt.slice(5, 7) === U.m;
+    if (isCur && +t.dataset.sday > +tt.slice(8, 10)) return;
+    U.sday = +t.dataset.sday; U.subRow = ''; render(); return; }
   if (t.dataset.day) { U.d = +t.dataset.day; U.note = ''; render(); return; }
   const act = t.dataset.act;
   if (U.saving && act !== 'save') return;
