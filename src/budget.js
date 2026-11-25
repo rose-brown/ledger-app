@@ -56,3 +56,38 @@ export function catDaily(rows, month, days) {
   });
   return out;
 }
+
+const sumTo = (arr, day) => (arr || []).slice(0, day).reduce((a, x) => a + x, 0);
+
+// 변동비(group !== '고정') 카테고리의 일별 순지출 누적 (길이 days)
+export function variableCum(st, daily, days) {
+  const out = Array(days).fill(0);
+  for (const r of st.expense.rows) {
+    if (r.group === '고정') continue;
+    (daily.get(canon(r.name)) || []).forEach((v, i) => { if (i < days) out[i] += v; });
+  }
+  let run = 0;
+  return out.map(v => (run += v));
+}
+
+// 선택한 날(day)까지의 예산 현황. 고정비는 말일 전엔 max(예산, 실제 지출)을 미리 차감한다.
+export function budgetAsOf(st, budget, daily, month, day, days) {
+  const items = st.expense.rows.map(r => {
+    const b = budget[r.name] || 0, spent = sumTo(daily.get(canon(r.name)), day);
+    return { name: r.name, fixed: r.group === '고정', budget: b, spent, left: b - spent };
+  }).filter(x => x.budget || x.spent);
+  const order = list => [...list.filter(x => x.left < 0).sort((a, b) => a.left - b.left), ...list.filter(x => x.left >= 0)];
+  const sum = (list, k) => list.reduce((a, x) => a + x[k], 0);
+  const variable = order(items.filter(x => !x.fixed)), fixed = order(items.filter(x => x.fixed));
+  const charged = fixed.reduce((a, x) => a + (day === days ? x.spent : Math.max(x.budget, x.spent)), 0);
+  const budgetTotal = Object.values(budget).reduce((a, b) => a + b, 0);
+  const variableBudget = sum(variable, 'budget'), variableSpent = sum(variable, 'spent');
+  const variableLeft = variableBudget - variableSpent, spent = variableSpent + charged;
+  const perDay = day < days ? Math.max(0, variableLeft) / (days - day) : null;
+  return { budget: budgetTotal, spent, left: budgetTotal - spent, variableBudget, variableSpent, variableLeft, daily: perDay, variable, fixed };
+}
+
+export function defaultDay(y, m, todayStr, days) {
+  const [ty, tm, td] = String(todayStr).split('-').map(Number);
+  return ty === y && tm === m ? td : days;
+}

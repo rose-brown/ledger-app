@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_BUDGET, parseBudget, budgetValues, budgetMonth, catDaily, canon } from '../src/budget.js';
+import { DEFAULT_BUDGET, parseBudget, budgetValues, budgetMonth, catDaily, canon, variableCum, budgetAsOf, defaultDay } from '../src/budget.js';
 import { CATS } from '../src/ledger.js';
 
 const line = (name, group, m, v) => {
@@ -105,4 +105,80 @@ test('catDaily: 문자열 금액(₩ 1,000)과 빈 행, 데이트 통장 별칭'
 test('catDaily: 말일보다 큰 일(예: 2월 30일)은 무시', () => {
   const m = catDaily([[2, 30, '식비', '', 500, '', ''], [2, 28, '식비', '', 100, '', '']], 2, 28);
   assert.equal(m.get('식비').reduce((a, b) => a + b, 0), 100);
+});
+
+const arr = (days, ...pairs) => { const a = Array(days).fill(0); for (let i = 0; i < pairs.length; i += 2) a[pairs[i] - 1] = pairs[i + 1]; return a; };
+const B = o => ({ ...Object.fromEntries(CATS.map(c => [c, 0])), ...o });
+
+test('budgetAsOf: 말일이면 budgetMonth와 같은 spent·left', () => {
+  const st = stmt([line('식비', '변동', 11, -150000), line('통신비', '고정', 11, -30000)]);
+  const budget = B({ 식비: 184000, 통신비: 37000 });
+  const daily = new Map([['식비', arr(30, 3, 100000, 20, 50000)], ['통신비', arr(30, 5, 30000)]]);
+  const r = budgetAsOf(st, budget, daily, 11, 30, 30), m = budgetMonth(st, budget, 11);
+  assert.equal(r.spent, m.spent);
+  assert.equal(r.left, m.left);
+  assert.equal(r.daily, null);
+});
+
+test('budgetAsOf: 고정비는 예산 전액을 미리 차감', () => {
+  const st = stmt([line('통신비', '고정', 11, 0), line('주거비', '고정', 11, -800000)]);
+  const budget = B({ 통신비: 37000, 주거비: 149000 });
+  const daily = new Map([['주거비', arr(30, 1, 800000)]]);
+  const r = budgetAsOf(st, budget, daily, 11, 15, 30);
+  assert.equal(r.spent, 37000 + 800000);
+  assert.equal(r.fixed.find(x => x.name === '주거비').spent, 800000);
+  assert.equal(r.fixed.find(x => x.name === '통신비').spent, 0);
+});
+
+test('budgetAsOf: 변동비만 날짜별로 줄고 하루 권장액', () => {
+  const st = stmt([line('식비', '변동', 11, 0), line('여가비', '변동', 11, 0)]);
+  const budget = B({ 식비: 184000, 여가비: 116000 });
+  const daily = new Map([['식비', arr(30, 2, 100000)], ['여가비', arr(30, 10, 20000, 20, 99999)]]);
+  const r = budgetAsOf(st, budget, daily, 11, 15, 30);
+  assert.equal(r.variableBudget, 300000);
+  assert.equal(r.variableSpent, 120000);
+  assert.equal(r.variableLeft, 180000);
+  assert.equal(r.daily, 12000);
+});
+
+test('budgetAsOf: 말일이면 daily가 null, 초과는 daily 0', () => {
+  const st = stmt([line('식비', '변동', 11, 0)]);
+  const budget = B({ 식비: 100000 });
+  const daily = new Map([['식비', arr(30, 2, 150000)]]);
+  assert.equal(budgetAsOf(st, budget, daily, 11, 30, 30).daily, null);
+  const r = budgetAsOf(st, budget, daily, 11, 10, 30);
+  assert.equal(r.daily, 0);
+  assert.equal(r.variable[0].left, -50000);
+});
+
+test('budgetAsOf: 대변(환급·할인)이 쓴 돈을 줄인다', () => {
+  const st = stmt([line('식비', '변동', 11, 0)]);
+  const daily = new Map([['식비', arr(30, 2, 50000, 5, -10000)]]);
+  assert.equal(budgetAsOf(st, B({ 식비: 100000 }), daily, 11, 5, 30).variableSpent, 40000);
+  assert.equal(budgetAsOf(st, B({ 식비: 100000 }), daily, 11, 3, 30).variableSpent, 50000);
+});
+
+test('budgetAsOf: 데이트 통장 줄은 생활비 일별 값을 쓴다', () => {
+  const st = stmt([line('데이트 통장', '변동', 11, 0)]);
+  const daily = new Map([['생활비', arr(30, 4, 70000)]]);
+  const r = budgetAsOf(st, B({ '데이트 통장': 100000 }), daily, 11, 10, 30);
+  assert.equal(r.variableSpent, 70000);
+});
+
+test('variableCum: 변동비만 누적, 고정비 제외', () => {
+  const st = stmt([line('식비', '변동', 11, 0), line('통신비', '고정', 11, 0), line('데이트 통장', '변동', 11, 0)]);
+  const daily = new Map([['식비', arr(5, 1, 1000, 3, 2000)], ['통신비', arr(5, 1, 99999)], ['생활비', arr(5, 2, 500)]]);
+  const c = variableCum(st, daily, 5);
+  assert.equal(c.length, 5);
+  assert.deepEqual(c, [1000, 1500, 3500, 3500, 3500]);
+  const refund = variableCum(stmt([line('식비', '변동', 11, 0)]), new Map([['식비', arr(3, 1, 1000, 2, -400)]]), 3);
+  assert.deepEqual(refund, [1000, 600, 600]);
+});
+
+test('defaultDay: 이번 달이면 오늘, 아니면 말일', () => {
+  assert.equal(defaultDay(2026, 11, '2026-11-25', 30), 25);
+  assert.equal(defaultDay(2026, 10, '2026-11-25', 31), 31);
+  assert.equal(defaultDay(2027, 11, '2026-11-25', 30), 30);
+  assert.equal(defaultDay(2026, 2, '2026-11-25', 28), 28);
+  assert.equal(defaultDay(2026, 2, '2026-02-10', 28), 10);
 });
