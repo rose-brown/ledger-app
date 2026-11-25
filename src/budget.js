@@ -1,6 +1,7 @@
 // 예산: 가계부 파일의 '예산' 시트(A=카테고리, B=월 예산)와 손익 시트의 그 달 지출을 비교한다.
 import { CATS } from './ledger.js';
 import { headerRow } from './sheet.js';
+import { canon } from './subcat.js';
 
 export const BUDGET_SHEET = '예산';
 export const BUDGET_RANGE = `'${BUDGET_SHEET}'!A1:B30`;
@@ -37,7 +38,7 @@ export function budgetMonth(st, budget, month, today = null) {
   return { budget: budgetTotal, spent, left: budgetTotal - spent, daily, variable, fixed };
 }
 
-export const canon = c => (c === '데이트 통장' ? '생활비' : c);
+export { canon };
 
 // rows: 1.Transaction 값. 카테고리 → 길이 days 배열(인덱스 = 일-1)의 그날 순지출(차변 - 대변)
 export function catDaily(rows, month, days) {

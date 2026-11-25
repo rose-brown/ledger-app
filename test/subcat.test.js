@@ -30,4 +30,11 @@ test('subSpend: maxDay 이후 행 제외', () => {
   assert.equal(subSpend(ROWS, 11, '식비', 2).reduce((a, x) => a + x.amount, 0), 33500);
   assert.deepEqual(subSpend(ROWS, 11, '식비'), subSpend(ROWS, 11, '식비', 31));
 });
+test('subSpend: 데이트 통장과 생활비는 같은 카테고리로 합산', () => {
+  const R = [['month'], [10, 1, '데이트 통장', '', 1000, '', 'a', ''], [10, 2, '생활비', '', 2000, '', 'b', ''],
+    [10, 3, '', '생활비', '', 300, 'c 할인', ''], [10, 4, '', '데이트 통장', '', 100, 'd', '']];
+  const total = c => subSpend(R, 10, c).reduce((a, x) => a + x.amount, 0);
+  assert.equal(total('생활비'), 2600);
+  assert.equal(total('데이트 통장'), 2600);
+});
 test('subcatLine lists every category', () => assert.match(subcatLine(), /병원비\(피부, 카이로·통증/));
