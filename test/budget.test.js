@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_BUDGET, parseBudget, budgetValues, budgetMonth } from '../src/budget.js';
+import { DEFAULT_BUDGET, parseBudget, budgetValues, budgetMonth, catDaily, canon } from '../src/budget.js';
 import { CATS } from '../src/ledger.js';
 
 const line = (name, group, m, v) => {
@@ -74,4 +74,34 @@ test('하루 권장액: 이번 달이면 남은 변동비 예산 ÷ 오늘 포�
 test('환불로 쓴 돈이 음수가 되면 그대로 반영해 남은 돈이 늘어난다', () => {
   const r = budgetMonth(stmt([line('쇼핑', '변동', 5, 10000)]), DEFAULT_BUDGET, 5);
   assert.equal(r.variable.find(x => x.name === '쇼핑').spent, -10000);
+});
+
+test('catDaily: 일별로 합산, 대변은 빼고, 행 순서와 상관없다', () => {
+  const rows = [
+    [11, 15, '식비', '', 3000, '', 'a'],
+    [11, 13, '식비', '', 1000, '', 'b'],
+    [11, 13, '', '삼성카드', '', 1000, ''],
+    [11, 15, '', '식비', '', 500, 'a 할인'],
+    [10, 13, '식비', '', 9999, '', ''],
+  ];
+  const d = catDaily(rows, 11, 30).get('식비');
+  assert.equal(d.length, 30);
+  assert.equal(d[12], 1000);
+  assert.equal(d[14], 2500);
+  assert.equal(d.reduce((a, b) => a + b, 0), 3500);
+});
+
+test('catDaily: 문자열 금액(₩ 1,000)과 빈 행, 데이트 통장 별칭', () => {
+  const rows = [[11, 2, '식비', '', ' ₩ 1,000 ', '', ''], [], null, [11, 3, '데이트 통장', '', 700, '', '']];
+  const m = catDaily(rows, 11, 30);
+  assert.equal(m.get('식비')[1], 1000);
+  assert.equal(m.get('생활비')[2], 700);
+  assert.ok(!m.has('데이트 통장'));
+  assert.equal(canon('데이트 통장'), '생활비');
+  assert.equal(canon('식비'), '식비');
+});
+
+test('catDaily: 말일보다 큰 일(예: 2월 30일)은 무시', () => {
+  const m = catDaily([[2, 30, '식비', '', 500, '', ''], [2, 28, '식비', '', 100, '', '']], 2, 28);
+  assert.equal(m.get('식비').reduce((a, b) => a + b, 0), 100);
 });

@@ -1,5 +1,6 @@
 // 예산: 가계부 파일의 '예산' 시트(A=카테고리, B=월 예산)와 손익 시트의 그 달 지출을 비교한다.
 import { CATS } from './ledger.js';
+import { headerRow } from './sheet.js';
 
 export const BUDGET_SHEET = '예산';
 export const BUDGET_RANGE = `'${BUDGET_SHEET}'!A1:B30`;
@@ -34,4 +35,24 @@ export function budgetMonth(st, budget, month, today = null) {
   const budgetTotal = Object.values(budget).reduce((a, b) => a + b, 0), spent = sum(items, 'spent');
   const daily = today ? Math.max(0, sum(variable, 'left')) / (today.days - today.day + 1) : null;
   return { budget: budgetTotal, spent, left: budgetTotal - spent, daily, variable, fixed };
+}
+
+export const canon = c => (c === '데이트 통장' ? '생활비' : c);
+
+// rows: 1.Transaction 값. 카테고리 → 길이 days 배열(인덱스 = 일-1)의 그날 순지출(차변 - 대변)
+export function catDaily(rows, month, days) {
+  const out = new Map();
+  const h = Math.max(0, headerRow(rows));
+  rows.forEach((r, i) => {
+    if (i < h || !r || num(r[0]) !== month) return;
+    const day = num(r[1]);
+    if (!Number.isInteger(day) || day < 1 || day > days) return;
+    for (const [col, amt] of [[2, num(r[4])], [3, -num(r[5])]]) {
+      const cat = canon(String(r[col] ?? '').trim());
+      if (!cat || !amt) continue;
+      if (!out.has(cat)) out.set(cat, Array(days).fill(0));
+      out.get(cat)[day - 1] += amt;
+    }
+  });
+  return out;
 }
