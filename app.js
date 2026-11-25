@@ -184,8 +184,8 @@ function stmtMonth(st) {
     const cum = variableCum(st, daily, days);
     const strip = cum.map((c, i) => {
       const d = i + 1, v = c - (i ? cum[i - 1] : 0), future = cur && d > day;
-      const lab = v ? `${v < 0 ? '+' : '−'}${Math.max(1, Math.round(Math.abs(v) / 1000))}천` : '';
-      return `<button class="dy" data-sday="${d}" aria-pressed="${d === sday}" ${future ? 'disabled' : ''}><span>${d}</span><i>${lab}</i></button>`;
+      const a = Math.abs(v), lab = v ? `${v < 0 ? '+' : '−'}${a < 1000 ? a : Math.round(a / 1000) + '천'}` : ''; // 1,000원 미만은 정확한 원
+      return `<button class="dy" data-sday="${d}" aria-pressed="${d === sday}" ${future ? 'disabled' : ''}><span>${d}</span><i${v < 0 ? ' class="rf"' : ''}>${lab}</i></button>`;
     }).join('');
     const py = m === 1 ? U.y - 1 : U.y, pm = m === 1 ? 12 : m - 1, prows = U.rows[py];
     let prev = null;

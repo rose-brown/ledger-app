@@ -192,6 +192,7 @@ h2{font-size:15px;margin:20px 0 4px;color:var(--fg-strong)}
 .dy span{font-size:14px;font-weight:500}
 .dy i{font-style:normal;font-size:10px;min-height:12px;color:var(--neg-fg);font-variant-numeric:tabular-nums}
 .dy[aria-pressed="true"]{background:var(--primary);color:var(--on-primary)}
+.dy i.rf{color:var(--pos-fg)}
 .dy[aria-pressed="true"] i{color:var(--on-primary)}
 .dy:disabled{opacity:.35}
 .trend{display:block;width:100%;height:auto;margin:16px 0 4px;overflow:visible}
