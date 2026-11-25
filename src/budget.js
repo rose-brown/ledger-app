@@ -73,7 +73,7 @@ export function variableCum(st, daily, days) {
 // 선택한 날(day)까지의 예산 현황. 고정비는 말일 전엔 max(예산, 실제 지출)을 미리 차감한다.
 export function budgetAsOf(st, budget, daily, month, day, days) {
   const items = st.expense.rows.map(r => {
-    const b = budget[r.name] || 0, spent = sumTo(daily.get(canon(r.name)), day);
+    const b = budget[r.name] ?? budget[canon(r.name)] ?? 0, spent = sumTo(daily.get(canon(r.name)), day);
     return { name: r.name, fixed: r.group === '고정', budget: b, spent, left: b - spent };
   }).filter(x => x.budget || x.spent);
   const order = list => [...list.filter(x => x.left < 0).sort((a, b) => a.left - b.left), ...list.filter(x => x.left >= 0)];

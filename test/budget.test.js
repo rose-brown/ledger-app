@@ -182,3 +182,9 @@ test('defaultDay: 이번 달이면 오늘, 아니면 말일', () => {
   assert.equal(defaultDay(2026, 2, '2026-11-25', 28), 28);
   assert.equal(defaultDay(2026, 2, '2026-02-10', 28), 10);
 });
+
+test('budgetAsOf: 시트 줄이 아직 데이트 통장이어도 생활비 예산을 쓴다', () => {
+  const st = stmt([line('데이트 통장', '변동', 11, 0)]);
+  const r = budgetAsOf(st, { 생활비: 350000 }, new Map(), 11, 10, 30);
+  assert.equal(r.variable[0].budget, 350000);
+});
