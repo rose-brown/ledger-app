@@ -24,4 +24,10 @@ test('subSpend: detail rows carry sheet row/day/memo; item discount folded into 
   const c = subSpend(ROWS, 11, '식비').find(x => x.sub === '커피');
   assert.deepEqual(c.rows, [{ row: 2, day: 1, memo: '스벅', amount: 4500 }]);
 });
+test('subSpend: maxDay 이후 행 제외', () => {
+  const c = subSpend(ROWS, 11, '식비', 1);
+  assert.deepEqual(c.map(({ sub, amount }) => ({ sub, amount })), [{ sub: '커피', amount: 4500 }]);
+  assert.equal(subSpend(ROWS, 11, '식비', 2).reduce((a, x) => a + x.amount, 0), 33500);
+  assert.deepEqual(subSpend(ROWS, 11, '식비'), subSpend(ROWS, 11, '식비', 31));
+});
 test('subcatLine lists every category', () => assert.match(subcatLine(), /병원비\(피부, 카이로·통증/));

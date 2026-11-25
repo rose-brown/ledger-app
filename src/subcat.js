@@ -25,11 +25,11 @@ export const subcatLine = () => '- subcategory: 카테고리별 소분류 중 �
 const num = v => (typeof v === 'number' ? v : Number(String(v ?? '').replace(/[^\d.-]/g, '')) || 0);
 
 // 그 달·카테고리의 행을 소분류별로 합산(차변 E − 대변 F). 행마다 원본 줄 번호를 남겨 상세에 쓴다.
-export function subSpend(rows, month, cat) {
+export function subSpend(rows, month, cat, maxDay = Infinity) {
   const out = new Map();
   const h = Math.max(0, headerRow(rows));
   rows.forEach((r, i) => {
-    if (i < h || !r || num(r[0]) !== month) return;
+    if (i < h || !r || num(r[0]) !== month || num(r[1]) > maxDay) return;
     const amt = r[2] === cat ? num(r[4]) : r[3] === cat ? -num(r[5]) : 0;
     if (!amt) return;
     const sub = fixSub(cat, r[7]) || NO_SUB;
