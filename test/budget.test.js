@@ -88,6 +88,7 @@ test('catDaily: 일별로 합산, 대변은 빼고, 행 순서와 상관없다',
   assert.equal(d.length, 30);
   assert.equal(d[12], 1000);
   assert.equal(d[14], 2500);
+  d.forEach((v, i) => { if (i !== 12 && i !== 14) assert.equal(v, 0, `day ${i + 1}`); });
   assert.equal(d.reduce((a, b) => a + b, 0), 3500);
 });
 
