@@ -46,8 +46,11 @@ export function catDaily(rows, month, days) {
   const h = Math.max(0, headerRow(rows));
   rows.forEach((r, i) => {
     if (i < h || !r || num(r[0]) !== month) return;
-    const day = num(r[1]);
-    if (!Number.isInteger(day) || day < 1 || day > days) return;
+    // 일이 비었거나 정수가 아닌 행은 Income Statement가 월 합계에 넣으므로 1일로 센다.
+    // 정수인데 1..days 밖(예: 2월 30일)인 행은 버린다.
+    let day = num(r[1]);
+    if (!Number.isInteger(day) || day === 0) day = 1;
+    if (day < 1 || day > days) return;
     for (const [col, amt] of [[2, num(r[4])], [3, -num(r[5])]]) {
       const cat = canon(String(r[col] ?? '').trim());
       if (!cat || !amt) continue;

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_BUDGET, parseBudget, budgetValues, budgetMonth, catDaily, canon, variableCum, budgetAsOf, defaultDay } from '../src/budget.js';
 import { CATS } from '../src/ledger.js';
+import { subSpend } from '../src/subcat.js';
 
 const line = (name, group, m, v) => {
   const months = Array(12).fill(0); months[m - 1] = v;
@@ -105,6 +106,21 @@ test('catDaily: 문자열 금액(₩ 1,000)과 빈 행, 데이트 통장 별칭'
 test('catDaily: 말일보다 큰 일(예: 2월 30일)은 무시', () => {
   const m = catDaily([[2, 30, '식비', '', 500, '', ''], [2, 28, '식비', '', 100, '', '']], 2, 28);
   assert.equal(m.get('식비').reduce((a, b) => a + b, 0), 100);
+});
+
+test('catDaily: 일이 비었거나 정수가 아닌 행은 그 달 1일로 센다', () => {
+  const m = catDaily([[1, '', '식비', '', 2500, '', ''], [1, 'x', '식비', '', 100, '', ''], [1, 5, '식비', '', 1000, '', '']], 1, 31);
+  assert.equal(m.get('식비')[0], 2600);
+  assert.equal(m.get('식비')[4], 1000);
+});
+
+test('catDaily 전체 합 = subSpend 합 (일이 빈 행 포함)', () => {
+  const R = [['month'], [1, '', '식비', '', 2500, '', '', '장보기'], [1, 3, '식비', '', 4000, '', '', '커피'], [1, 4, '', '식비', '', 500, '쿠폰', '']];
+  const a = catDaily(R, 1, 31).get('식비').reduce((x, y) => x + y, 0);
+  const b = subSpend(R, 1, '식비', 31).reduce((x, y) => x + y.amount, 0);
+  assert.equal(a, 6000);
+  assert.equal(a, b);
+  assert.equal(subSpend(R, 1, '식비', 1).reduce((x, y) => x + y.amount, 0), 2500); // 일이 빈 행은 1일부터 보임
 });
 
 const arr = (days, ...pairs) => { const a = Array(days).fill(0); for (let i = 0; i < pairs.length; i += 2) a[pairs[i] - 1] = pairs[i + 1]; return a; };
