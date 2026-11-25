@@ -136,6 +136,26 @@ test('budgetAsOf: 말일이면 budgetMonth와 같은 spent·left', () => {
   assert.equal(r.daily, null);
 });
 
+// 실제 모양의 1.Transaction 행으로 말일 합계 = budgetMonth, 하루 권장액은 말일에만 null
+const realRows = m => [['month', 'day'],
+  [m, 5, '식비', '', 12900, '', '우유', '장보기'], [m, 5, '', '식비', '', 1000, '우유 할인', '장보기'],
+  [m, 3, '식비', '', 6000, '', '계란', '장보기'], [m, '', '식비', '', 2500, '', '날짜 빠짐', ''],
+  [m, 20, '', '식비', '', 4000, '환급', ''], [m, 10, '통신비', '', 30000, '', '요금', ''],
+  [m, 7, '데이트 통장', '', 10000, '', '옛 이름', ''], [m, 8, '생활비', '', 5000, '', '새 이름', ''],
+  [m, 5, '', '신용카드', '', 11900, '결제', ''], [m, 10, '', '신용카드', '', 30000, '결제', '']];
+for (const [m, days] of [[11, 30], [1, 31], [2, 29]]) {
+  test(`budgetAsOf: 실제 모양 행, ${m}월(${days}일) 말일 = budgetMonth`, () => {
+    const rows = realRows(m), daily = catDaily(rows, m, days);
+    const st = stmt([line('식비', '변동', m, -16400), line('통신비', '고정', m, -30000), line('생활비', '변동', m, -15000)]);
+    const budget = B({ 식비: 184000, 통신비: 37000, 생활비: 350000 });
+    const last = budgetAsOf(st, budget, daily, m, days, days), mm = budgetMonth(st, budget, m);
+    assert.equal(last.spent, mm.spent);
+    assert.equal(last.left, mm.left);
+    assert.equal(last.daily, null);
+    assert.equal(typeof budgetAsOf(st, budget, daily, m, days - 1, days).daily, 'number');
+  });
+}
+
 test('budgetAsOf: 고정비는 예산 전액을 미리 차감', () => {
   const st = stmt([line('통신비', '고정', 11, 0), line('주거비', '고정', 11, -800000)]);
   const budget = B({ 통신비: 37000, 주거비: 149000 });
