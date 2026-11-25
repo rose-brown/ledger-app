@@ -11,7 +11,8 @@ import { smsDraft } from './src/sms.js';
 import { subsOf, fixSub, subSpend } from './src/subcat.js';
 import { initGoogle, getToken, signedIn, sheets, onRetryNotice, uploadReceiptToDrive, renameDriveFile } from './src/google.js';
 import { IS_RANGE, parseStatement, visible } from './src/statement.js';
-import { BUDGET_SHEET, BUDGET_RANGE, DEFAULT_BUDGET, parseBudget, budgetValues, budgetMonth } from './src/budget.js';
+import { BUDGET_SHEET, BUDGET_RANGE, DEFAULT_BUDGET, parseBudget, budgetValues, budgetMonth, catDaily, variableCum, budgetAsOf, defaultDay } from './src/budget.js';
+import { vsLastMonth, trendPaths } from './src/trend.js';
 
 const $app = document.getElementById('app');
 const $photo = document.getElementById('photo');
@@ -91,9 +92,12 @@ async function saveBudget() {
 
 async function showStatement(force = false) {
   U.screen = 'stmt'; U.error = '';
+  const skey = `${U.y}-${U.m}`; // 달이 바뀌면 선택일을 기본값(이번 달 오늘, 아니면 말일)으로, 같은 달이면 유지
+  if (U.skey !== skey) { U.skey = skey; U.sday = defaultDay(U.y, U.m, today(), new Date(U.y, U.m, 0).getDate()); }
   if (!S.years[U.y] || !signedIn()) { render(); return; }
   U.loading = true; render();
-  try { await Promise.all([loadStmt(U.y, force), loadYear(U.y, force).catch(() => {})]); } catch (e) { U.error = e.message; }
+  const py = U.m === 1 ? U.y - 1 : U.y; // 지난달 선(1월은 전년도 파일). 못 읽어도 화면은 계속
+  try { await Promise.all([loadStmt(U.y, force), loadYear(U.y, force).catch(() => {}), py === U.y ? null : loadYear(py, force).catch(() => {})]); } catch (e) { U.error = e.message; }
   U.loading = false; render();
 }
 
@@ -146,11 +150,13 @@ function stmtMonth(st) {
   const m = U.m, t = today(), cur = +t.slice(0, 4) === U.y && +t.slice(5, 7) === m;
   const days = new Date(U.y, m, 0).getDate(), day = +t.slice(8, 10);
   const { b, saved } = U.budget[U.y] || { b: DEFAULT_BUDGET, saved: false };
-  const r = budgetMonth(st, b, m, cur ? { day, days } : null);
-  const over = r.left < 0;
   const rows = U.rows[U.y];
+  const daily = rows ? catDaily(rows, m, days) : null; // 행을 못 읽었으면 기존 월 합계 화면
+  const sday = Math.min(days, Math.max(1, U.sday || days));
+  const r = daily ? budgetAsOf(st, b, daily, m, sday, days) : budgetMonth(st, b, m, cur ? { day, days } : null);
+  const over = r.left < 0;
   const tree = name => {
-    const list = subSpend(rows, m, name);
+    const list = subSpend(rows, m, name, daily ? sday : Infinity);
     return `<div class="tree">` + (list.map((x, i) => {
       const key = name + '|' + x.sub, open = U.subRow === key;
       const det = open ? `<div class="det">${x.rows.slice().sort((a, b) => b.day - a.day).map(r =>
@@ -166,16 +172,56 @@ function stmtMonth(st) {
   };
   const group = (title, list) => list.length ? `<h2>${title}</h2>${list.map(gauge).join('')}` : '';
   const inc = st.income.sum.months[m - 1], sp = st.surplus.months[m - 1];
+  const tail = `<button class="btn" data-act="editBudget" style="width:100%;margin-top:16px">예산 고치기</button>
+    <div class="sec"><div class="li"><span>수익</span><span class="num ${tone(inc)}">${sfmt(inc)}</span></div>
+      <div class="li"><span>Surplus / Loss</span><span class="num ${tone(sp)}">${sfmt(sp)}</span></div></div>`;
+  const warn = saved ? '' : `<div class="msg warn">아직 시트에 예산이 없어서 지난 기록 평균(추천값)으로 보여 줘요. 예산 고치기에서 저장하면 '예산' 시트가 생겨요.</div>`;
+  if (daily) {
+    const cum = variableCum(st, daily, days);
+    const strip = cum.map((c, i) => {
+      const d = i + 1, v = c - (i ? cum[i - 1] : 0), future = cur && d > day;
+      const lab = v ? `${v < 0 ? '+' : '−'}${Math.max(1, Math.round(Math.abs(v) / 1000))}천` : '';
+      return `<button class="dy" data-sday="${d}" aria-pressed="${d === sday}" ${future ? 'disabled' : ''}><span>${d}</span><i>${lab}</i></button>`;
+    }).join('');
+    const py = m === 1 ? U.y - 1 : U.y, pm = m === 1 ? 12 : m - 1, prows = U.rows[py];
+    let prev = null;
+    if (prows) {
+      const pc = variableCum(st, catDaily(prows, pm, new Date(py, pm, 0).getDate()), new Date(py, pm, 0).getDate());
+      if (pc.at(-1)) prev = pc; // 지난달 변동비 기록이 없으면 비교하지 않는다
+    }
+    const tp = trendPaths(cum, prev, r.variableBudget, sday, Math.max(days, prev ? prev.length : 0), 300, 100);
+    const diff = vsLastMonth(cum, prev, sday);
+    const man = n => (n >= 10000 ? `${+(n / 10000).toFixed(1)}만원` : `${fmt(n)}원`);
+    const vs = diff === null ? '' : diff === 0 ? '지난달과 같은 속도로 쓰는 중' : `지난달보다 ${man(Math.abs(diff))} ${diff < 0 ? '덜' : '더'} 쓰는 중`;
+    const vo = r.variableLeft < 0;
+    return `<div class="dstrip" role="group" aria-label="날짜 선택">${strip}</div>
+    <div class="sm mut">${m}/${sday}까지 변동비 예산 ${fmt(r.variableBudget)}원 중</div>
+    <div class="big num ${vo ? 'neg' : ''}">${vo ? `${fmt(-r.variableLeft)}원 더 썼어요` : `${fmt(r.variableLeft)}원 남았어요`}</div>
+    <div class="trk big-trk" aria-hidden="true"><span class="${vo ? 'o' : ''}" style="width:${pct(r.variableSpent, r.variableBudget)}%"></span></div>
+    <div class="sm mut">${fmt(r.variableSpent)}원 썼어요</div>
+    ${typeof r.daily === 'number' ? `<div class="sm" style="margin-top:4px">${m}/${sday + 1}부터 하루 <b class="num">${fmt(r.daily)}원</b>까지 쓸 수 있어요 (변동비, ${days - sday}일 남음)</div>` : ''}
+    <div class="sm mut" style="margin-top:4px">고정비는 월 예산에서 미리 차감됨 · 월 전체 ${fmt(r.budget)}원 중 ${r.left < 0 ? `${fmt(-r.left)}원 초과` : `${fmt(r.left)}원 남음`}</div>
+    <svg class="trend" viewBox="-6 -6 312 112" role="img" aria-label="변동비 누적 그래프">
+      ${prev ? `<polyline class="tp" points="${tp.prev}"/>` : ''}
+      <line class="tl" x1="0" x2="300" y1="${tp.limitY}" y2="${tp.limitY}"/>
+      <polyline class="tc" points="${tp.cur}"/>
+      <line class="ts" x1="${tp.x}" x2="${tp.x}" y1="0" y2="100"/>
+      <circle class="td" cx="${tp.x}" cy="${tp.y}" r="3.5"/>
+    </svg>
+    <div class="sm mut">${prev ? '<span class="lg c">이번 달</span> <span class="lg p">지난달</span> ' : ''}<span class="lg l">변동비 예산</span></div>
+    ${vs ? `<div class="sm" style="margin-top:4px"><b>${vs}</b></div>` : ''}
+    ${warn}
+    ${group('변동비', r.variable)}${group('고정비', r.fixed)}
+    ${tail}`;
+  }
   return `<div class="sm mut">${m}월 예산 ${fmt(r.budget)}원 중</div>
     <div class="big num ${over ? 'neg' : ''}">${over ? `${fmt(-r.left)}원 더 썼어요` : `${fmt(r.left)}원 남았어요`}</div>
     <div class="trk big-trk" aria-hidden="true"><span class="${over ? 'o' : ''}" style="width:${pct(r.spent, r.budget)}%"></span>${cur ? `<i style="left:${(day / days) * 100}%"></i>` : ''}</div>
     <div class="sm mut">${fmt(r.spent)}원 썼어요${cur ? ' · 검은 선은 오늘까지 쓸 만큼' : ''}</div>
     ${cur ? `<div class="sm" style="margin-top:4px">오늘부터 하루 <b class="num">${fmt(r.daily)}원</b>까지 쓸 수 있어요 (변동비, ${days - day + 1}일 남음)</div>` : ''}
-    ${saved ? '' : `<div class="msg warn">아직 시트에 예산이 없어서 지난 기록 평균(추천값)으로 보여 줘요. 예산 고치기에서 저장하면 '예산' 시트가 생겨요.</div>`}
+    ${warn}
     ${group('변동비', r.variable)}${group('고정비', r.fixed)}
-    <button class="btn" data-act="editBudget" style="width:100%;margin-top:16px">예산 고치기</button>
-    <div class="sec"><div class="li"><span>수익</span><span class="num ${tone(inc)}">${sfmt(inc)}</span></div>
-      <div class="li"><span>Surplus / Loss</span><span class="num ${tone(sp)}">${sfmt(sp)}</span></div></div>`;
+    ${tail}`;
 }
 
 function budgetEditView() {
@@ -994,7 +1040,7 @@ $photo.addEventListener('change', async () => {
 });
 
 $app.addEventListener('click', async e => {
-  const t = e.target.closest('[data-act],[data-day],[data-tab],[data-sv],[data-sub],[data-subrow]');
+  const t = e.target.closest('[data-act],[data-day],[data-sday],[data-tab],[data-sv],[data-sub],[data-subrow]');
   if (!t) return;
   if (t.dataset.sv) { U.sview = t.dataset.sv; render(); return; }
   if (t.dataset.sub) { U.subOpen = U.subOpen === t.dataset.sub ? '' : t.dataset.sub; U.subRow = ''; render(); return; }
@@ -1005,6 +1051,7 @@ $app.addEventListener('click', async e => {
     if (tab === 'cal') showCalendar(); else if (tab === 'stmt') showStatement(); else { U.screen = 'settings'; render(); }
     return;
   }
+  if (t.dataset.sday) { U.sday = +t.dataset.sday; U.subRow = ''; render(); return; }
   if (t.dataset.day) { U.d = +t.dataset.day; U.note = ''; render(); return; }
   const act = t.dataset.act;
   if (U.saving && act !== 'save') return;
