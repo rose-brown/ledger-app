@@ -40,8 +40,8 @@ export function subSpend(rows, month, cat, maxDay = Infinity) {
     const memo = String(r[6] ?? '').trim(), prev = e.rows.at(-1);
     e.amount += amt;
     // 품목 할인 줄(메모 '… 할인')은 바로 앞 품목에 합쳐 순액으로 보여 준다.
-    if (amt < 0 && prev && memo === prev.memo + ' 할인' && prev.day === num(r[1])) prev.amount += amt;
-    else e.rows.push({ row: i + 1, day: num(r[1]), memo, amount: amt });
+    if (amt < 0 && prev && memo === prev.memo + ' 할인' && prev.day === num(r[1])) { prev.amount += amt; prev.rowNums.push(i + 1); }
+    else e.rows.push({ row: i + 1, day: num(r[1]), memo, amount: amt, rowNums: [i + 1] });
     out.set(sub, e);
   });
   return [...out.values()].filter(x => x.amount !== 0)

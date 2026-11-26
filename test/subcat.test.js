@@ -22,7 +22,7 @@ test('subSpend: debit minus discount, trimmed H, missing → 소분류 없음 la
 });
 test('subSpend: detail rows carry sheet row/day/memo; item discount folded into the item', () => {
   const c = subSpend(ROWS, 11, '식비').find(x => x.sub === '커피');
-  assert.deepEqual(c.rows, [{ row: 2, day: 1, memo: '스벅', amount: 4500 }]);
+  assert.deepEqual(c.rows, [{ row: 2, day: 1, memo: '스벅', amount: 4500, rowNums: [2, 3] }]);
 });
 test('subSpend: maxDay 이후 행 제외', () => {
   const c = subSpend(ROWS, 11, '식비', 1);
