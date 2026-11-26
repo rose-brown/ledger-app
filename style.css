@@ -206,3 +206,6 @@ h2{font-size:15px;margin:20px 0 4px;color:var(--fg-strong)}
 .lg::before{content:"";display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:4px;vertical-align:middle;background:var(--primary)}
 .lg.p::before{background:var(--fg-subtle)}
 .lg.l::before{background:var(--neg)}
+.li.rc{width:100%;background:none;border:0;border-bottom:1px solid var(--line-soft);color:var(--fg);font:inherit;text-align:left;cursor:pointer;border-radius:8px}
+.li.rc:hover,.li.rc:active{background:var(--fill)}
+.sheet-grid-item:disabled{opacity:.5;cursor:default}

@@ -8,7 +8,8 @@ import { tossPrompt, tossSchema, normalizeToss, tossDraft, payKey } from './src/
 import { recognize } from './src/claude.js';
 import { recognize as geminiRecognize } from './src/gemini.js';
 import { smsDraft } from './src/sms.js';
-import { subsOf, fixSub, subSpend } from './src/subcat.js';
+import { subsOf, fixSub, subSpend, canon } from './src/subcat.js';
+import { planRecat, verifyRecat } from './src/recat.js';
 import { initGoogle, getToken, signedIn, sheets, onRetryNotice, uploadReceiptToDrive, renameDriveFile } from './src/google.js';
 import { IS_RANGE, parseStatement, visible } from './src/statement.js';
 import { BUDGET_SHEET, BUDGET_RANGE, DEFAULT_BUDGET, parseBudget, budgetValues, budgetMonth, catDaily, variableCum, budgetAsOf, defaultDay } from './src/budget.js';
@@ -144,7 +145,41 @@ function stmtView() {
   if (!st) return head + `<div class="spin">불러오는 중…</div>`;
   const seg = `<div class="seg" role="group" aria-label="보기 방식"><button data-sv="month" aria-pressed="${U.sview === 'month'}">월별 보기</button><button data-sv="year" aria-pressed="${U.sview === 'year'}">연간 표</button></div>`;
   return head + `<div class="pad">${seg}${U.sview === 'month' ? stmtMonth(st) : stmtYear(st)}
-    <p class="sm mut" style="margin:16px 0">'3. Income Statement' 시트를 읽기만 해요. 지출은 −로 표시돼요.</p></div>`;
+    <p class="sm mut" style="margin:16px 0">'3. Income Statement' 시트를 읽기만 해요. 지출은 −로 표시돼요.</p></div>` + recatModal();
+}
+
+// 손익 상세의 거래 줄을 눌러 계정(차변 카테고리)을 바꾸는 선택창
+function recatModal() {
+  const r = U.recat;
+  if (!r) return '';
+  const cur = canon(r.cat);
+  return `<div class="sheet-backdrop" data-act="recatClose"><div class="sheet-content">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title">계정 바꾸기</div>
+    <div class="li"><span class="g"><span>${U.m}/${r.day} ${esc(r.memo || '(메모 없음)')}</span><span class="sm mut">${esc(r.cat)}</span></span><span class="num">${r.amount < 0 ? '−' : ''}${fmt(Math.abs(r.amount))}</span></div>
+    ${r.error ? `<div class="msg err">${esc(r.error)}</div>` : ''}
+    <div class="sheet-grid">${CATS.map(c => `<button class="sheet-grid-item ${canon(c) === cur ? 'selected' : ''}" data-act="recatPick" data-val="${esc(c)}" ${r.busy || canon(c) === cur ? 'disabled' : ''}><span>${esc(c)}</span></button>`).join('')}</div>
+    ${r.busy ? '<div class="sm mut">시트에 쓰는 중…</div>' : ''}
+    <button class="btn" data-act="recatClose" ${r.busy ? 'disabled' : ''}>취소</button>
+  </div></div>`;
+}
+
+async function recatApply(newCat) {
+  const r = U.recat, y = U.y, id = S.years[y];
+  if (!r || r.busy || !id) return;
+  r.busy = true; r.error = ''; render();
+  try {
+    const { writes, expect } = planRecat(U.rows[y], r.rowNums, newCat);
+    const lo = Math.min(...r.rowNums), hi = Math.max(...r.rowNums);
+    const fresh = [];
+    (await sheets.getValues(id, `${TX}!A${lo}:I${hi}`)).forEach((row, i) => { fresh[lo - 1 + i] = row; });
+    if (!verifyRecat(fresh, expect)) throw new Error('시트가 바뀌었어요. ↻ 새로고침 후 다시 해 주세요');
+    for (const w of writes) await sheets.setValues(id, w.a1, [[w.value]]);
+    U.recat = null;
+    await Promise.all([loadYear(y, true), loadStmt(y, true)]);
+  } catch (e) { if (U.recat) { r.busy = false; r.error = e.message; } else U.error = e.message; }
+  if (U.recat) r.busy = false;
+  render();
 }
 
 // 월별 보기: 예산 대비 쓴 돈. 수익·Surplus는 맨 아래에 작게.
@@ -164,12 +199,12 @@ function stmtMonth(st) {
     return `<div class="tree">` + (list.map((x, i) => {
       const key = name + '|' + x.sub, open = U.subRow === key;
       const det = open ? `<div class="det">${x.rows.slice().sort((a, b) => b.day - a.day).map(r =>
-        `<div class="li sm"><span class="g"><span>${m}/${r.day} ${esc(r.memo || '(메모 없음)')}</span></span><span class="num">${r.amount < 0 ? '−' : ''}${fmt(Math.abs(r.amount))}</span></div>`).join('')}</div>` : '';
+        `<button class="li sm rc" data-recat="${r.rowNums.join(',')}" data-rcat="${esc(name)}" data-rday="${r.day}" data-ramt="${r.amount}" data-rmemo="${esc(r.memo)}"><span class="g"><span>${m}/${r.day} ${esc(r.memo || '(메모 없음)')}</span></span><span class="num">${r.amount < 0 ? '−' : ''}${fmt(Math.abs(r.amount))}</span></button>`).join('')}</div>` : '';
       return `<button class="tr" data-subrow="${esc(key)}" aria-expanded="${open}"><span>${i === list.length - 1 ? '└' : '├'} ${esc(x.sub)} ${open ? '▾' : '▸'}</span><span class="num">${fmt(x.amount)}</span></button>${det}`;
     }).join('') || '<div class="sm mut" style="padding:8px">이 달 기록이 없어요.</div>') + `</div>`;
   };
   const gauge = x => {
-    const o = x.left < 0, canOpen = rows && subsOf(x.name).length > 0, open = canOpen && U.subOpen === x.name;
+    const o = x.left < 0, canOpen = !!rows, open = canOpen && U.subOpen === x.name;
     return `<div class="bg">${canOpen ? `<button class="gh" data-sub="${esc(x.name)}" aria-expanded="${open}">` : '<div>'}<div class="rh"><span>${esc(x.name)}</span><span class="num ${o ? 'neg' : 'mut'}">${o ? `${fmt(-x.left)} 초과` : `${fmt(x.left)} 남음`}</span></div>
       <div class="trk" aria-hidden="true"><span class="${o ? 'o' : ''}" style="width:${pct(x.spent, x.budget)}%"></span></div>
       <div class="sm mut num">${x.spent < 0 ? '−' : ''}${fmt(Math.abs(x.spent))} / ${fmt(x.budget)}${canOpen ? ` · 소분류 ${open ? '닫기 ▴' : '보기 ▾'}` : ''}</div>${canOpen ? '</button>' : '</div>'}${open ? tree(x.name) : ''}</div>`;
@@ -1044,8 +1079,15 @@ $photo.addEventListener('change', async () => {
 });
 
 $app.addEventListener('click', async e => {
-  const t = e.target.closest('[data-act],[data-day],[data-sday],[data-tab],[data-sv],[data-sub],[data-subrow]');
+  const t = e.target.closest('[data-act],[data-day],[data-sday],[data-tab],[data-sv],[data-sub],[data-subrow],[data-recat]');
   if (!t) return;
+  if (t.dataset.recat) {
+    const d = t.dataset;
+    U.recat = { rowNums: d.recat.split(',').map(Number), cat: d.rcat, day: +d.rday, amount: +d.ramt, memo: d.rmemo, busy: false, error: '' };
+    render(); return;
+  }
+  if (t.dataset.act === 'recatClose') { if (U.recat && !U.recat.busy && (e.target === t || t.tagName === 'BUTTON')) { U.recat = null; render(); } return; }
+  if (t.dataset.act === 'recatPick') { recatApply(t.dataset.val); return; }
   if (t.dataset.sv) { U.sview = t.dataset.sv; render(); return; }
   if (t.dataset.sub) { U.subOpen = U.subOpen === t.dataset.sub ? '' : t.dataset.sub; U.subRow = ''; render(); return; }
   if (t.dataset.subrow) { U.subRow = U.subRow === t.dataset.subrow ? '' : t.dataset.subrow; render(); return; }
