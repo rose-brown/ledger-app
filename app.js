@@ -144,7 +144,7 @@ function stmtView() {
   const st = U.is[U.y];
   if (!st) return head + `<div class="spin">불러오는 중…</div>`;
   const seg = `<div class="seg" role="group" aria-label="보기 방식"><button data-sv="month" aria-pressed="${U.sview === 'month'}">월별 보기</button><button data-sv="year" aria-pressed="${U.sview === 'year'}">연간 표</button></div>`;
-  return head + `<div class="pad">${seg}${U.sview === 'month' ? stmtMonth(st) : stmtYear(st)}
+  return head + `<div class="pad stm">${seg}${U.sview === 'month' ? stmtMonth(st) : stmtYear(st)}
     <p class="sm mut" style="margin:16px 0">'3. Income Statement' 시트를 읽기만 해요. 지출은 −로 표시돼요.</p></div>` + recatModal();
 }
 
@@ -205,9 +205,9 @@ function stmtMonth(st) {
   };
   const gauge = x => {
     const o = x.left < 0, canOpen = !!rows, open = canOpen && U.subOpen === x.name;
-    return `<div class="bg">${canOpen ? `<button class="gh" data-sub="${esc(x.name)}" aria-expanded="${open}">` : '<div>'}<div class="rh"><span>${esc(x.name)}</span><span class="num ${o ? 'neg' : 'mut'}">${o ? `${fmt(-x.left)} 초과` : `${fmt(x.left)} 남음`}</span></div>
+    return `<div class="bg">${canOpen ? `<button class="gh" data-sub="${esc(x.name)}" aria-expanded="${open}">` : '<div>'}<div class="rh"><span>${esc(x.name)}</span><span class="num ${o ? 'neg' : 'mu2'}">${o ? `${fmt(-x.left)} 초과` : `${fmt(x.left)} 남음`}</span></div>
       <div class="trk" aria-hidden="true"><span class="${o ? 'o' : ''}" style="width:${pct(x.spent, x.budget)}%"></span></div>
-      <div class="sm mut num">${x.spent < 0 ? '−' : ''}${fmt(Math.abs(x.spent))} / ${fmt(x.budget)}${canOpen ? ` · 소분류 ${open ? '닫기 ▴' : '보기 ▾'}` : ''}</div>${canOpen ? '</button>' : '</div>'}${open ? tree(x.name) : ''}</div>`;
+      <div class="sm mu2 num">${x.spent < 0 ? '−' : ''}${fmt(Math.abs(x.spent))} / ${fmt(x.budget)}${canOpen ? ` · 소분류 ${open ? '닫기 ▴' : '보기 ▾'}` : ''}</div>${canOpen ? '</button>' : '</div>'}${open ? tree(x.name) : ''}</div>`;
   };
   const group = (title, list) => list.length ? `<h2>${title}</h2>${list.map(gauge).join('')}` : '';
   const inc = st.income.sum.months[m - 1], sp = st.surplus.months[m - 1];
@@ -234,12 +234,12 @@ function stmtMonth(st) {
     const vs = diff === null ? '' : diff === 0 ? '지난달과 같은 속도로 쓰는 중' : `지난달보다 ${man(Math.abs(diff))} ${diff < 0 ? '덜' : '더'} 쓰는 중`;
     const vo = r.variableLeft < 0;
     return `<div class="dstrip" role="group" aria-label="날짜 선택">${strip}</div>
-    <div class="sm mut">${m}/${sday}까지 변동비 예산 ${fmt(r.variableBudget)}원 중</div>
+    <div class="sm mu2">${m}/${sday}까지 변동비 예산 ${fmt(r.variableBudget)}원 중</div>
     <div class="big num ${vo ? 'neg' : ''}">${vo ? `${fmt(-r.variableLeft)}원 더 썼어요` : `${fmt(r.variableLeft)}원 남았어요`}</div>
     <div class="trk big-trk" aria-hidden="true"><span class="${vo ? 'o' : ''}" style="width:${pct(r.variableSpent, r.variableBudget)}%"></span></div>
-    <div class="sm mut">${fmt(r.variableSpent)}원 썼어요</div>
+    <div class="sm mu2">${fmt(r.variableSpent)}원 썼어요</div>
     ${typeof r.daily === 'number' ? `<div class="sm" style="margin-top:4px">${m}/${sday + 1}부터 하루 <b class="num">${fmt(r.daily)}원</b>까지 쓸 수 있어요 (변동비, ${days - sday}일 남음)</div>` : ''}
-    <div class="sm mut" style="margin-top:4px">고정비는 월 예산에서 미리 차감됨 · 월 전체 ${fmt(r.budget)}원 중 ${r.left < 0 ? `${fmt(-r.left)}원 초과` : `${fmt(r.left)}원 남음`}</div>
+    <div class="sm mu2" style="margin-top:4px">고정비는 월 예산에서 미리 차감됨 · 월 전체 ${fmt(r.budget)}원 중 ${r.left < 0 ? `${fmt(-r.left)}원 초과` : `${fmt(r.left)}원 남음`}</div>
     <svg class="trend" viewBox="-6 -6 312 112" role="img" aria-label="변동비 누적 그래프">
       ${prev ? `<polyline class="tp" points="${tp.prev}"/>` : ''}
       <line class="tl" x1="0" x2="300" y1="${tp.limitY}" y2="${tp.limitY}"/>
