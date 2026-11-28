@@ -11,6 +11,7 @@ import { smsDraft } from './src/sms.js';
 import { subsOf, fixSub, subSpend, canon } from './src/subcat.js';
 import { planRecat, verifyRecat } from './src/recat.js';
 import { evalAmount } from './src/calc.js';
+import { REAL_SHEET, REAL_RANGE, DEFAULT_REAL, parseReal, realValues, inventory, realMonth } from './src/real.js';
 import { initGoogle, getToken, signedIn, sheets, onRetryNotice, uploadReceiptToDrive, renameDriveFile } from './src/google.js';
 import { IS_RANGE, parseStatement, visible } from './src/statement.js';
 import { BUDGET_SHEET, BUDGET_RANGE, DEFAULT_BUDGET, parseBudget, budgetValues, budgetMonth, catDaily, variableCum, budgetAsOf, defaultDay } from './src/budget.js';
@@ -112,10 +113,48 @@ async function showCalendar(force = false) {
   U.loading = false; render();
 }
 
+// 달력2: 2026년 11월 고정. 설정(월급·선결제)은 사본 시트 '실소비' 탭, 없으면 코드 기본값.
+const CAL2 = { y: 2026, m: 11 };
+async function loadReal(y, force = false) {
+  if (U.real && !force) return U.real;
+  const id = S.years[y];
+  try {
+    const has = await sheets.hasSheet(id, REAL_SHEET);
+    U.real = { cfg: has ? parseReal(await sheets.getValues(id, REAL_RANGE)) : parseReal([]), saved: has };
+  } catch (e) { U.real = { cfg: parseReal([]), saved: false }; }
+  return U.real;
+}
+
+async function showCal2(force = false) {
+  U.screen = 'cal2'; U.error = '';
+  const t = today();
+  if (!U.c2d) U.c2d = t.startsWith(`${CAL2.y}-${String(CAL2.m).padStart(2, '0')}-`) ? +t.slice(8, 10) : 30;
+  if (!S.years[CAL2.y] || !signedIn()) { render(); return; }
+  U.loading = true; render();
+  try { await Promise.all([loadYear(CAL2.y, force), loadReal(CAL2.y, force)]); } catch (e) { U.error = e.message; }
+  U.loading = false; render();
+}
+
+async function saveSalary() {
+  const e = U.c2edit, y = CAL2.y, id = S.years[y];
+  if (!e || e.busy || !id) return;
+  const r = evalAmount(document.getElementById('c2Input')?.value || '');
+  if (!r.ok || r.value <= 0) { e.error = '계산식을 확인해 주세요.'; render(); return; }
+  e.busy = true; e.error = ''; render();
+  try {
+    await getToken();
+    const cfg = { ...(U.real?.cfg || parseReal([])), salary: r.value };
+    if (await sheets.hasSheet(id, REAL_SHEET)) await sheets.setValues(id, `'${REAL_SHEET}'!B1`, [[r.value]]);
+    else { await sheets.addSheet(id, REAL_SHEET); await sheets.setValues(id, `'${REAL_SHEET}'!A1:F${realValues(cfg).length}`, realValues(cfg)); }
+    U.real = { cfg, saved: true }; U.c2edit = null;
+  } catch (err) { e.busy = false; e.error = `월급을 저장하지 못했어요: ${err.message}`; }
+  render();
+}
+
 // ---------- 화면 그리기 ----------
 function render() {
-  $app.innerHTML = (U.screen === 'confirm' ? confirmView() : U.screen === 'settings' ? settingsView() : U.screen === 'paste' ? pasteView() : U.screen === 'list' ? listView() : U.screen === 'stmt' ? stmtView() : U.screen === 'budget' ? budgetEditView() : U.screen === 'editTx' ? editTxView() : calView())
-    + (['cal', 'stmt', 'settings'].includes(U.screen) ? tabBar() : '');
+  $app.innerHTML = (U.screen === 'confirm' ? confirmView() : U.screen === 'settings' ? settingsView() : U.screen === 'paste' ? pasteView() : U.screen === 'list' ? listView() : U.screen === 'stmt' ? stmtView() : U.screen === 'cal2' ? cal2View() : U.screen === 'budget' ? budgetEditView() : U.screen === 'editTx' ? editTxView() : calView())
+    + (['cal', 'cal2', 'stmt', 'settings'].includes(U.screen) ? tabBar() : '');
   if (U.screen === 'list') updateListFoot();
   if (U.screen === 'confirm') updateStatus();
   if (U.screen === 'stmt') { // 날짜 줄은 다시 그려지면 맨 앞으로 돌아가므로 선택일을 가운데로 (세로 스크롤은 건드리지 않음)
@@ -126,10 +165,58 @@ function render() {
 
 function tabBar() {
   const tab = (id, icon, name) => `<button data-tab="${id}" ${U.screen === id ? 'aria-current="page"' : ''}><span aria-hidden="true">${icon}</span>${name}</button>`;
-  return `<nav class="tabs" aria-label="화면 이동">${tab('cal', '📅', '달력')}${tab('stmt', '📊', '손익')}${tab('settings', '⚙', '설정')}</nav>`;
+  return `<nav class="tabs" aria-label="화면 이동">${tab('cal', '📅', '달력')}${tab('cal2', '📆', '달력2')}${tab('stmt', '📊', '손익')}${tab('settings', '⚙', '설정')}</nav>`;
 }
 
 const sfmt = n => (n < 0 ? '−' + fmt(-n) : fmt(n)); // 지출은 음수(시트 그대로), 앞에 −
+
+// 달력2: 월급 ÷ 31을 매일 +, 실제 소비를 −로 뺀 하루 손익 달력
+function cal2View() {
+  const { y, m } = CAL2, sg = n => (n < 0 ? '−' : '+') + fmt(Math.abs(n));
+  const head = `<div class="bar"><span class="t">${y}년 ${m}월 실소비</span><span class="r"><button class="ib" data-act="c2reload" aria-label="새로고침">↻</button></span></div>`;
+  if (!ready()) return head + `<div class="pad"><div class="msg warn">처음 쓰려면 설정이 필요해요.</div><button class="btn p" data-act="settings">설정 열기</button></div>`;
+  if (!S.years[y]) return head + `<div class="pad"><div class="msg warn">${y}년 시트가 연결돼 있지 않아요.</div><button class="btn" data-act="settings">설정에서 추가</button></div>`;
+  if (!signedIn()) return head + `<div class="pad"><p class="mut">시트를 보려면 Google 로그인이 필요해요.</p><button class="btn p" data-act="login">Google 로그인</button></div>`;
+  if (U.loading) return head + `<div class="spin">시트 읽는 중…</div>`;
+  if (U.error) return head + `<div class="pad"><div class="msg err">${esc(U.error)}</div><button class="btn" data-act="c2reload">다시 시도</button></div>`;
+  const rows = U.rows[y], cfg = (U.real || { cfg: parseReal([]) }).cfg;
+  if (!rows) return head + `<div class="spin">불러오는 중…</div>`;
+  const t = today(), r = realMonth({ rows, cfg, y, m, todayStr: t }), inv = inventory(cfg, t, y);
+  const first = new Date(y, m - 1, 1).getDay();
+  let cells = '일월화수목금토'.split('').map(w => `<span class="w">${w}</span>`).join('') + '<span></span>'.repeat(first);
+  r.daily.forEach(x => {
+    if (x.future) { cells += `<button disabled><b>${x.day}</b></button>`; return; }
+    const a = Math.abs(x.net), lab = `${x.net < 0 ? '−' : '+'}${a < 1000 ? a : Math.round(a / 1000) + '천'}`;
+    cells += `<button data-d2="${x.day}" aria-pressed="${x.day === U.c2d}" class="${t === `${y}-${String(m).padStart(2, '0')}-${String(x.day).padStart(2, '0')}` ? 'today' : ''}"><b>${x.day}</b><i class="${x.net < 0 ? '' : 'pos'}">${lab}</i></button>`;
+  });
+  const sel = r.daily[(U.c2d || 1) - 1];
+  const detail = !sel ? '' : sel.future ? `<p class="mut sm">아직 오지 않은 날이에요.</p>`
+    : `<div class="li"><span>월급 몫</span><span class="num pos">+${fmt(sel.income)}</span></div>`
+      + sel.lines.map(l => `<div class="li"><span>${esc(l.label)}</span><span class="num">−${fmt(-l.amount)}</span></div>`).join('')
+      + `<div class="li"><b>그날 손익</b><b class="num ${tone(sel.net)}">${sg(sel.net)}</b></div>`;
+  const invList = U.c2inv ? `<div class="sec">${inv.warnings.map(w => `<div class="msg warn">${esc(w)}</div>`).join('')}${inv.items.map(x =>
+    `<div class="li sm"><span class="g"><span>${esc(x.name)}</span><span class="mut">남은 ${x.usesLeft}회${x.lastDate ? ` · 마지막 ${esc(x.lastDate.slice(5).replace('-', '/'))}` : ''}</span></span><span class="num">${fmt(x.left)}원</span></div>`).join('')}</div>` : '';
+  return head + `<div class="pad"><div class="sm mut">오늘까지 저축</div><div class="big num ${tone(r.saved)}">${sg(r.saved)}원</div>
+    <div class="li"><span>하루 쓸 수 있는 돈</span><span class="num">${fmt(r.availablePerDay)}원</span></div>
+    <button class="li" data-act="c2inv" aria-expanded="${!!U.c2inv}" style="width:100%;background:none;border:0;border-bottom:1px solid var(--line-soft);color:inherit;min-height:44px"><span>선결제 재고</span><span class="num">${fmt(inv.total)}원 ${U.c2inv ? '▴' : '▾'}</span></button>${invList}
+    <div class="cal c2" style="margin-top:12px">${cells}</div>
+    <div class="list"><div class="sm mut" style="padding:10px 0 0">${m}월 ${U.c2d}일</div>${detail}</div>
+    <p class="sm mut" style="margin:16px 0 8px">월급 ${fmt(cfg.salary)}원 ÷ 31 = 하루 ${fmt(r.income)}원. 고정비(${esc(cfg.fixedCats.join('·'))})는 그 달 일수로 나눠 매일 빼요. 선결제는 쓴 날에 회당 몫만 빼요. 항목·사용일정은 시트의 '${REAL_SHEET}' 탭에서 고쳐요.</p>
+    <button class="btn" data-act="c2edit" style="width:100%">월급 고치기</button></div>` + c2Modal(cfg);
+}
+
+function c2Modal(cfg) {
+  const e = U.c2edit;
+  if (!e) return '';
+  return `<div class="sheet-backdrop" data-act="c2editClose"><div class="sheet-content">
+    <div class="sheet-handle"></div><div class="sheet-title">월급 고치기</div>
+    <input type="text" id="c2Input" inputmode="text" autocomplete="off" value="${esc(String(cfg.salary))}" style="font-size:22px;font-weight:700" aria-describedby="c2Preview">
+    <div class="sm mut" id="c2Preview" aria-live="polite">${esc(amountPreview(String(cfg.salary)))}</div>
+    ${e.error ? `<div class="msg err">${esc(e.error)}</div>` : ''}
+    <button class="btn p" data-act="c2editSave" ${e.busy ? 'disabled' : ''}>${e.busy ? '저장하는 중…' : '저장'}</button>
+    <button class="btn" data-act="c2editClose" ${e.busy ? 'disabled' : ''}>취소</button>
+  </div></div>`;
+}
 const tone = n => (n < 0 ? 'neg' : n > 0 ? 'pos' : 'mut');
 
 function stmtView() {
@@ -1091,7 +1178,7 @@ $photo.addEventListener('change', async () => {
 });
 
 $app.addEventListener('click', async e => {
-  const t = e.target.closest('[data-act],[data-day],[data-sday],[data-tab],[data-sv],[data-sub],[data-subrow],[data-recat]');
+  const t = e.target.closest('[data-act],[data-day],[data-d2],[data-sday],[data-tab],[data-sv],[data-sub],[data-subrow],[data-recat]');
   if (!t) return;
   if (t.dataset.recat) {
     const d = t.dataset;
@@ -1106,13 +1193,15 @@ $app.addEventListener('click', async e => {
   if (t.dataset.tab) {
     const tab = t.dataset.tab;
     if (tab === U.screen) return;
-    if (tab === 'cal') showCalendar(); else if (tab === 'stmt') showStatement(); else { U.screen = 'settings'; render(); }
+    if (tab === 'cal') showCalendar(); else if (tab === 'cal2') showCal2(); else if (tab === 'stmt') showStatement(); else { U.screen = 'settings'; render(); }
     return;
   }
   if (t.dataset.sday) {
     const tt = today(), isCur = +tt.slice(0, 4) === U.y && +tt.slice(5, 7) === U.m;
     if (isCur && +t.dataset.sday > +tt.slice(8, 10)) return;
     U.sday = +t.dataset.sday; U.subRow = ''; render(); return; }
+  if (t.dataset.d2) { U.c2d = +t.dataset.d2; render(); return; }
+  if (t.dataset.act === 'c2editClose') { if (U.c2edit && !U.c2edit.busy && (e.target === t || t.tagName === 'BUTTON')) { U.c2edit = null; render(); } return; }
   if (t.dataset.day) { U.d = +t.dataset.day; U.note = ''; render(); return; }
   const act = t.dataset.act;
   if (U.saving && act !== 'save') return;
@@ -1121,6 +1210,10 @@ $app.addEventListener('click', async e => {
     else { U.m += act === 'sprev' ? -1 : 1; if (U.m < 1) { U.m = 12; U.y--; } if (U.m > 12) { U.m = 1; U.y++; } }
     U.d = 1; U.note = ''; showStatement();
   } else if (act === 'sreload') showStatement(true);
+  else if (act === 'c2reload') showCal2(true);
+  else if (act === 'c2inv') { U.c2inv = !U.c2inv; render(); }
+  else if (act === 'c2edit') { U.c2edit = { busy: false, error: '' }; render(); setTimeout(() => document.getElementById('c2Input')?.select(), 50); }
+  else if (act === 'c2editSave') saveSalary();
   else if (act === 'editBudget') { U.screen = 'budget'; U.error = ''; render(); window.scrollTo(0, 0); }
   else if (act === 'budgetBack') showStatement();
   else if (act === 'saveBudget') saveBudget();
@@ -1329,6 +1422,7 @@ function onField(e) {
     updateListFoot(); return;
   }
   if (t.dataset.etsub && U.editingTx) { U.editingTx.sub = t.value; return; }
+  if (t.id === 'c2Input') { const pv = document.getElementById('c2Preview'); if (pv) pv.textContent = amountPreview(t.value); return; }
   if (t.id === 'modalInput' && U.editModal === 'amount') { // 금액 계산식 미리보기
     const pv = document.getElementById('amtPreview');
     if (pv) { pv.textContent = amountPreview(t.value); pv.classList.remove('neg'); }

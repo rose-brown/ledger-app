@@ -217,3 +217,7 @@ h2{font-size:15px;margin:20px 0 4px;color:var(--fg-strong)}
 .op-row{display:flex;gap:8px;margin:10px 0 6px}
 .op{flex:1;min-height:44px;border:1px solid var(--line-strong);border-radius:10px;background:transparent;color:var(--fg);font-size:20px;font-weight:700;cursor:pointer}
 .sm.neg,#amtPreview.neg{color:var(--neg-fg)}
+
+/* 달력2 */
+.cal.c2 button:disabled{opacity:.4}
+.cal.c2 i.pos{color:var(--primary)}
