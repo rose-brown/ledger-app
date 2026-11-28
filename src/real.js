@@ -39,7 +39,7 @@ export const realValues = cfg => [
   ...cfg.items.map(x => [x.name, x.month, x.day, x.amount, x.total, x.schedule]),
 ];
 
-// 목표 저축을 먼저 떼고 남은 월급을 31로 나눈 하루 월급 몫
+// 목표 저축을 먼저 떼고 남은 월급을 31로 나눈 하루 예산
 export const dailyIncome = (salary, target = 0) => Math.floor(Math.max(0, salary - target) / DIVISOR);
 
 export function useAmounts(amount, total) {
@@ -168,7 +168,7 @@ export function realMonth({ rows, cfg, y, m, todayStr, baseYear = y }) {
       .map(([cat, ls]) => ({ cat, kind: 'spend', total: sumArr(ls.map(l => l.amount)), lines: ls }));
     daily.push({
       day: d, income, fixed: fx, afterFixed: income - fx, spend: spend[d - 1], net: income - fx - spend[d - 1],
-      groups: [{ cat: '수입', kind: 'income', total: income, lines: [{ label: '월급 몫', amount: income }] }, ...fixedGroups, ...spendGroups],
+      groups: [{ cat: '수입', kind: 'income', total: income, lines: [{ label: '하루 예산', amount: income }] }, ...fixedGroups, ...spendGroups],
     });
   }
   const saved = target + daily.reduce((a, x) => a + (x.future ? 0 : x.net), 0) + (DIVISOR - days) * income + (cfg.salary - target - DIVISOR * income);

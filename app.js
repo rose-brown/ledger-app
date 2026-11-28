@@ -234,7 +234,7 @@ function cal2View() {
     : `<div class="c2h"><span>분류</span><span>내역</span></div>`
       + sel.groups.map((g, i) => `<div class="c2g ${g.kind === 'fixed' ? 'fixed' : ''}"><div class="c2c"><b>${esc(g.cat)}</b>${g.kind === 'fixed' ? '' : `<span class="sm mu2 num">${sg(g.total)}</span>`}</div><div class="c2rows">${g.lines.map(l =>
         `<div class="c2r"><span>${esc(l.label)}${l.sub ? `<span class="sm mu2"> · ${esc(l.sub)}</span>` : ''}</span><span class="num ${l.amount > 0 ? 'pos' : ''}">${sg(l.amount)}</span></div>`).join('')}</div></div>`
-        + (g.kind === 'fixed' && sel.groups[i + 1]?.kind !== 'fixed' ? `<div class="c2sub"><span>월급 몫 − 고정비</span><b class="num">${sg(sel.afterFixed)}</b></div>` : '')).join('')
+        + (g.kind === 'fixed' && sel.groups[i + 1]?.kind !== 'fixed' ? `<div class="c2sub"><span>하루 예산 − 고정비</span><b class="num">${sg(sel.afterFixed)}</b></div>` : '')).join('')
       + `<div class="li"><b>그날 손익</b><b class="num ${tone(sel.net)}">${sg(sel.net)}</b></div>`;
   const warn = r.warnings.map(w => `<div class="msg warn">${esc(w)}</div>`).join('');
   const invList = U.c2inv ? `<div class="sec">${inv.items.map(x =>

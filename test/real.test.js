@@ -115,7 +115,7 @@ test('parseReal/realValues: 목표 저축 3행, 비면 기본 200만, 0도 허�
   v[2] = ['목표 저축', '글자']; assert.equal(parseReal(v).target, 2000000);
 });
 
-test('realMonth: 목표 저축 200만 — 하루 월급 몫 76,907, 시작 저축 포함', () => {
+test('realMonth: 목표 저축 200만 — 하루 예산 76,907, 시작 저축 포함', () => {
   const r = realMonth({ rows: NOV(), cfg: DEFAULT_REAL, y: 2026, m: 11, todayStr: '2026-11-30' });
   assert.equal(r.income, 76907); assert.equal(r.availablePerDay, 76907 - 33529);
   assert.equal(r.saved, 2000000 + 30 * 76907 - 1005910 - 300300 + 76907 + 3);
