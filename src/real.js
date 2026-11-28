@@ -108,9 +108,21 @@ export function realMonth({ rows, cfg, y, m, todayStr }) {
   const days = new Date(y, m, 0).getDate(), target = cfg.target ?? 0, income = dailyIncome(cfg.salary, target);
   const cd = catDaily(rows, m, days), fixedSet = new Set(cfg.fixedCats);
   const skip = c => fixedSet.has(c) || c === '이월금';
-  // 고정비: 카테고리마다 월 합계 ÷ 일수(소수 버림), 남는 원은 말일. 월 금액이 큰 순.
-  const fixedCats = cfg.fixedCats.map(c => { const total = sumArr(cd.get(c)), per = Math.floor(total / days); return { cat: c, total, per, extra: total - per * days }; })
-    .filter(x => x.total !== 0).sort((a, b) => b.total - a.total);
+  // 고정비: 실제 결제 항목(월세·보험사·통신사…)마다 월 금액 ÷ 일수(소수 버림), 남는 원은 말일. 카테고리는 월 금액이 큰 순, 항목도 큰 순.
+  const won = n => n.toLocaleString('ko-KR');
+  const fixedCats = cfg.fixedCats.map(c => {
+    const found = new Map();
+    for (let d = 1; d <= days; d++) for (const e of dayEntries(rows, m, d)) {
+      if (e.counted && e.cat.replace(/ 외 \d+$/, '') === c) { const k = e.merchant || c; found.set(k, (found.get(k) || 0) + e.amount); }
+    }
+    const rest = sumArr(cd.get(c)) - sumArr([...found.values()]); // 일 칸이 비어 항목으로 못 잡힌 금액
+    if (rest !== 0) found.set(`${c} 기타`, (found.get(`${c} 기타`) || 0) + rest);
+    const items = [...found.entries()].filter(([, a]) => a !== 0).sort((a, b) => b[1] - a[1]).map(([label, amount]) => {
+      const per = Math.floor(amount / days);
+      return { label: `${label} (월 ${won(amount)} ÷ ${days})`, amount, per, extra: amount - per * days };
+    });
+    return { cat: c, total: sumArr(items.map(x => x.amount)), per: sumArr(items.map(x => x.per)), items };
+  }).filter(x => x.items.length).sort((a, b) => b.total - a.total);
   const fixedPerDay = fixedCats.reduce((a, x) => a + x.per, 0);
 
   // 분류별 하루 지출(선결제 반영)
@@ -141,7 +153,10 @@ export function realMonth({ rows, cfg, y, m, todayStr }) {
   const daily = [];
   for (let d = 1; d <= days; d++) {
     if (`${y}-${pad(m)}-${pad(d)}` > todayStr) { daily.push({ day: d, future: true }); continue; }
-    const fixedGroups = fixedCats.map(x => { const a = -(x.per + (d === days ? x.extra : 0)); return { cat: x.cat, kind: 'fixed', total: a, lines: [{ label: '고정비 일할', amount: a }] }; });
+    const fixedGroups = fixedCats.map(x => {
+      const ls = x.items.map(i => ({ label: i.label, amount: -(i.per + (d === days ? i.extra : 0)) }));
+      return { cat: x.cat, kind: 'fixed', total: sumArr(ls.map(l => l.amount)), lines: ls };
+    });
     const fx = -fixedGroups.reduce((a, g) => a + g.total, 0);
     const lines = new Map();
     const push = (cat, label, amount) => { if (!lines.has(cat)) lines.set(cat, []); lines.get(cat).push({ label, amount }); };

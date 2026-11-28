@@ -65,14 +65,15 @@ test('parseReal/realValues: 왕복, 빈 시트는 기본값', () => {
 test('realMonth: 고정비 하루 몫과 쓸 수 있는 돈', () => {
   const r = realMonth({ rows: NOV(), cfg: NOTARGET, y: 2026, m: 11, todayStr: '2026-11-30' });
   assert.equal(r.days, 30); assert.equal(r.income, 141423);
-  assert.equal(r.fixedPerDay, 33530); assert.equal(r.availablePerDay, 107893);
-  assert.equal(r.daily[28].fixed, 33530); assert.equal(r.daily[29].fixed, 33540);
+  // 고정비 항목마다(월세·가스·보험 2건·통신·후원) 월 금액 ÷ 30, 소수는 버리고 나머지는 말일
+  assert.equal(r.fixedPerDay, 33529); assert.equal(r.availablePerDay, 141423 - 33529);
+  assert.equal(r.daily[28].fixed, 33529); assert.equal(r.daily[29].fixed, 33529 + 40);
 });
 
 test('realMonth: 피부과 원 거래를 빼고 1회 몫을 더함, 보컬 4회는 월·일마다', () => {
   const r = realMonth({ rows: NOV(), cfg: NOTARGET, y: 2026, m: 11, todayStr: '2026-11-30' });
   assert.equal(r.daily[26].spend, 57300);
-  assert.equal(r.daily[26].net, 141423 - 33530 - 57300);
+  assert.equal(r.daily[26].net, 141423 - 33529 - 57300);
   assert.equal(r.daily[2].spend, 3000 + 60000);
   for (const d of [12, 19, 28]) assert.equal(r.daily[d - 1].spend, 60000);
   assert.equal(r.saved, 3077910);
@@ -116,7 +117,7 @@ test('parseReal/realValues: 목표 저축 3행, 비면 기본 200만, 0도 허�
 
 test('realMonth: 목표 저축 200만 — 하루 월급 몫 76,907, 시작 저축 포함', () => {
   const r = realMonth({ rows: NOV(), cfg: DEFAULT_REAL, y: 2026, m: 11, todayStr: '2026-11-30' });
-  assert.equal(r.income, 76907); assert.equal(r.availablePerDay, 76907 - 33530);
+  assert.equal(r.income, 76907); assert.equal(r.availablePerDay, 76907 - 33529);
   assert.equal(r.saved, 2000000 + 30 * 76907 - 1005910 - 300300 + 76907 + 3);
   assert.equal(r.daily[0].income, 76907);
 });
@@ -129,7 +130,10 @@ test('realMonth: 분류별 묶음 — 수입, 고정비(큰 금액순, 월세 �
   assert.deepEqual(r.daily[2].groups.map(g => g.cat), ['수입', '주거비', '보험료', '통신비', '기부금', '식비', '쇼핑']);
   assert.deepEqual(r.daily[26].groups.map(g => g.cat), ['수입', '주거비', '보험료', '통신비', '기부금', '병원비']);
   const g = Object.fromEntries(r.daily[16].groups.map(x => [x.cat, x]));
-  assert.equal(g['주거비'].kind, 'fixed'); assert.equal(g['주거비'].total, -26991);
+  assert.equal(g['주거비'].kind, 'fixed'); assert.equal(g['주거비'].total, -(26666 + 324));
+  assert.deepEqual(g['주거비'].lines, [{ label: '월세 (월 800,000 ÷ 30)', amount: -26666 }, { label: '가스 (월 9,730 ÷ 30)', amount: -324 }]);
+  assert.deepEqual(g['보험료'].lines.map(l => l.label), ['DB (월 51,880 ÷ 30)', '메리츠 (월 50,010 ÷ 30)']);
+  assert.ok(Object.values(g).every(x => x.lines.every(l => !l.label.includes('일할'))));
   assert.equal(g['수입'].total, 141423);
   assert.deepEqual(r.daily[2].groups.find(x => x.cat === '식비').lines.map(l => [l.label, l.amount]), [['김밥', -3000], ['식사', -5000]]);
   assert.equal(r.daily[29].groups.find(x => x.cat === '보험료').total, -3406); // 말일에 나머지 10원
