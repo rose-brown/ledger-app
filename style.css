@@ -212,3 +212,8 @@ h2{font-size:15px;margin:20px 0 4px;color:var(--fg-strong)}
 .li.rc:hover,.li.rc:active{background:var(--fill)}
 .sheet-grid-item:disabled{opacity:.5;cursor:default}
 .sheet-grid-item.selected:disabled{opacity:1}
+
+/* 금액 계산식 입력: 연산자 버튼 */
+.op-row{display:flex;gap:8px;margin:10px 0 6px}
+.op{flex:1;min-height:44px;border:1px solid var(--line-strong);border-radius:10px;background:transparent;color:var(--fg);font-size:20px;font-weight:700;cursor:pointer}
+.sm.neg,#amtPreview.neg{color:var(--neg-fg)}

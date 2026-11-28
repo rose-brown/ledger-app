@@ -10,6 +10,7 @@ import { recognize as geminiRecognize } from './src/gemini.js';
 import { smsDraft } from './src/sms.js';
 import { subsOf, fixSub, subSpend, canon } from './src/subcat.js';
 import { planRecat, verifyRecat } from './src/recat.js';
+import { evalAmount } from './src/calc.js';
 import { initGoogle, getToken, signedIn, sheets, onRetryNotice, uploadReceiptToDrive, renameDriveFile } from './src/google.js';
 import { IS_RANGE, parseStatement, visible } from './src/statement.js';
 import { BUDGET_SHEET, BUDGET_RANGE, DEFAULT_BUDGET, parseBudget, budgetValues, budgetMonth, catDaily, variableCum, budgetAsOf, defaultDay } from './src/budget.js';
@@ -61,7 +62,7 @@ async function loadYear(y, force = false) {
   if (U.rows[y] && !force) return U.rows[y];
   const id = S.years[y];
   const end = yearEnd[y] ||= rangeEnd(await sheets.getFormula(id, IS_CELL)) || 12074;
-  U.rows[y] = await sheets.getValues(id, `${TX}!A1:I${end}`);
+  U.rows[y] = await sheets.getValues(id, `${TX}!A1:J${end}`);
   return U.rows[y];
 }
 
@@ -326,6 +327,11 @@ const getCatIcon = cat => {
   return CAT_ICONS[c] || '💳';
 };
 
+// 계산식이 지금 금액과 같을 때만 식을 보여 준다(시트에서 금액만 고쳤다면 식은 낡은 것)
+const validFormula = tx => { const r = tx.formula ? evalAmount(tx.formula) : null; return !!(r && r.ok && r.value === tx.amount); };
+const amountInit = tx => (validFormula(tx) ? tx.formula : String(tx.amount));
+const amountPreview = text => { const r = evalAmount(text); return r.ok && r.value > 0 ? `= ${fmt(r.value)}원` : '계산식을 확인해 주세요.'; };
+
 function editTxView() {
   const tx = U.editingTx;
   if (!tx) { U.screen = 'cal'; return calView(); }
@@ -339,7 +345,9 @@ function editTxView() {
         <div class="sheet-handle"></div>
         ${U.editModal === 'amount' ? `
           <div class="sheet-title">금액 수정</div>
-          <input type="number" id="modalInput" inputmode="numeric" value="${tx.amount}" style="font-size:22px;font-weight:700">
+          <input type="text" id="modalInput" inputmode="text" autocomplete="off" value="${esc(amountInit(tx))}" style="font-size:22px;font-weight:700" aria-describedby="amtPreview">
+          <div class="op-row">${['+', '-', '*', '/'].map(o => `<button type="button" class="op" data-act="amtOp" data-op="${o}" aria-label="${{ '+': '더하기', '-': '빼기', '*': '곱하기', '/': '나누기' }[o]}">${{ '+': '+', '-': '−', '*': '×', '/': '÷' }[o]}</button>`).join('')}</div>
+          <div class="sm mut" id="amtPreview" aria-live="polite">${esc(amountPreview(amountInit(tx)))}</div>
           <button class="btn p" data-act="applyModal" data-modal="amount">확인</button>
         ` : U.editModal === 'cat' ? `
           <div class="sheet-title">카테고리 설정</div>
@@ -390,6 +398,7 @@ function editTxView() {
         <span class="detail-amt">−${fmt(tx.amount)}원</span>
         <span class="detail-pencil">✎</span>
       </div>
+      ${validFormula(tx) ? `<div class="sm mut" style="text-align:right">계산식 ${esc(tx.formula)}</div>` : ''}
     </div>
 
     <div class="detail-section">
@@ -971,20 +980,22 @@ async function saveEditTx() {
     let updatedRows = [];
     const m = U.m, d = U.d;
     const sub = fixSub(cat, tx.sub); // H열 소분류 (I열이 메모)
+    const formula = validFormula({ formula: tx.formula, amount }) ? tx.formula : ''; // J열 계산식
 
     if (raw.length === 2) {
       updatedRows = [
-        [m, d, cat, '', amount, '', merchant, sub, memo],
-        [m, d, '', pay, '', amount, merchant, '', memo],
+        [m, d, cat, '', amount, '', merchant, sub, memo, formula],
+        [m, d, '', pay, '', amount, merchant, '', memo, ''],
       ];
     } else if (raw.length === 1) {
       updatedRows = [
-        [m, d, cat, pay, amount, amount, merchant, sub, memo],
+        [m, d, cat, pay, amount, amount, merchant, sub, memo, formula],
       ];
     } else {
       updatedRows = raw.map(x => {
         const row = [...x.row];
-        while (row.length < 9) row.push('');
+        while (row.length < 10) row.push('');
+        row[9] = '';
         return row;
       });
       const firstDebit = updatedRows.find(r => r[2] && !r[3]);
@@ -994,6 +1005,7 @@ async function saveEditTx() {
         firstDebit[6] = merchant;
         firstDebit[7] = sub;
         firstDebit[8] = memo;
+        firstDebit[9] = formula;
       }
       const payRow = updatedRows.find(r => !r[2] && r[3] && !CATS.includes(r[3]));
       if (payRow) {
@@ -1004,7 +1016,7 @@ async function saveEditTx() {
       }
     }
 
-    await sheets.setValues(id, `${TX}!A${tx.startRow}:I${tx.endRow}`, updatedRows);
+    await sheets.setValues(id, `${TX}!A${tx.startRow}:J${tx.endRow}`, updatedRows);
 
     let driveMsg = '';
     if (tx.photoUrl) {
@@ -1162,8 +1174,14 @@ $app.addEventListener('click', async e => {
     const val = document.getElementById('modalInput')?.value;
     if (U.editingTx) {
       if (modalType === 'amount') {
-        const num = Math.round(Number(val || 0));
-        if (num > 0) U.editingTx.amount = num;
+        const r = evalAmount(val || '');
+        if (!r.ok || r.value <= 0) {
+          const pv = document.getElementById('amtPreview');
+          if (pv) { pv.textContent = '계산식을 확인해 주세요.'; pv.classList.add('neg'); }
+          return;
+        }
+        U.editingTx.amount = r.value;
+        U.editingTx.formula = r.plain ? '' : String(val).trim();
       } else if (modalType === 'memo') {
         U.editingTx.memo = (val || '').trim();
       } else if (modalType === 'merchant') {
@@ -1172,6 +1190,14 @@ $app.addEventListener('click', async e => {
     }
     U.editModal = null;
     render();
+  } else if (act === 'amtOp') {
+    const inp = document.getElementById('modalInput');
+    if (inp) {
+      const a = inp.selectionStart ?? inp.value.length, b = inp.selectionEnd ?? a;
+      inp.value = inp.value.slice(0, a) + t.dataset.op + inp.value.slice(b);
+      inp.focus(); inp.setSelectionRange(a + 1, a + 1);
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+    }
   } else if (act === 'toggleCounted') {
     if (U.editingTx) {
       const chk = document.getElementById('countedToggle')?.checked ?? true;
@@ -1303,6 +1329,11 @@ function onField(e) {
     updateListFoot(); return;
   }
   if (t.dataset.etsub && U.editingTx) { U.editingTx.sub = t.value; return; }
+  if (t.id === 'modalInput' && U.editModal === 'amount') { // 금액 계산식 미리보기
+    const pv = document.getElementById('amtPreview');
+    if (pv) { pv.textContent = amountPreview(t.value); pv.classList.remove('neg'); }
+    return;
+  }
   if (!d) return;
   if (t.dataset.f) {
     const k = t.dataset.f;

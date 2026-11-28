@@ -93,3 +93,13 @@ test('dayEntries withRows: memo from I, sub from H', async () => {
   const [e] = dayEntries(rows, 11, 5, { withRows: true });
   assert.equal(e.memo, '친구랑'); assert.equal(e.sub, '간식');
 });
+
+test('dayEntries withRows: 첫 차변 행 J열 계산식', () => {
+  const pay = [11, 27, '', '삼성카드', '', 573000, '여신티켓', '', ''];
+  const withJ = [['month'], [11, 27, '병원비', '', 573000, '', '여신티켓', '피부', '', ' 573000/10 '], pay];
+  assert.equal(dayEntries(withJ, 11, 27, { withRows: true })[0].formula, '573000/10');
+  const none = [['month'], [11, 27, '병원비', '', 573000, '', '여신티켓', '피부'], pay];
+  assert.equal(dayEntries(none, 11, 27, { withRows: true })[0].formula, '');
+  const onJPayRow = [['month'], [11, 27, '병원비', '', 573000, '', '여신티켓', '피부'], [...pay, '', '1+1']];
+  assert.equal(dayEntries(onJPayRow, 11, 27, { withRows: true })[0].formula, '');
+});

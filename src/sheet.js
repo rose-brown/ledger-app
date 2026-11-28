@@ -67,6 +67,7 @@ export function dayEntries(rows, month, day, { withRows = false } = {}) {
         entry.rawRows = group.map(g => ({ lineNo: g.idx + 1, row: [...g.r] }));
         const firstDebit = group.find(item => item.r[2] && !item.r[3]);
         entry.sub = String((firstDebit ? firstDebit.r[7] : '') ?? '').trim();
+        entry.formula = String((firstDebit ? firstDebit.r[9] : '') ?? '').trim(); // J열: 금액 계산식
         entry.memo = String(group[0].r[8] || (firstDebit ? firstDebit.r[8] : '') || '');
         if (!entry.memo && firstDebit && firstDebit.r[6] && firstDebit.r[6] !== entry.merchant) {
           entry.memo = String(firstDebit.r[6]);
