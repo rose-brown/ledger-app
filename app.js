@@ -138,13 +138,14 @@ async function showCal2(force = false) {
 async function saveSalary() {
   const e = U.c2edit, y = CAL2.y, id = S.years[y];
   if (!e || e.busy || !id) return;
-  const r = evalAmount(document.getElementById('c2Input')?.value || '');
-  if (!r.ok || r.value <= 0) { e.error = '계산식을 확인해 주세요.'; render(); return; }
+  const r = evalAmount(document.getElementById('c2Input')?.value || ''), tg = evalAmount(document.getElementById('c2Target')?.value || '');
+  if (!r.ok || r.value <= 0 || !tg.ok || tg.value < 0) { e.error = '계산식을 확인해 주세요.'; render(); return; }
+  if (tg.value >= r.value) { e.error = '목표 저축은 월급보다 작아야 해요.'; render(); return; }
   e.busy = true; e.error = ''; render();
   try {
     await getToken();
-    const cfg = { ...(U.real?.cfg || parseReal([])), salary: r.value };
-    if (await sheets.hasSheet(id, REAL_SHEET)) await sheets.setValues(id, `'${REAL_SHEET}'!B1`, [[r.value]]);
+    const cfg = { ...(U.real?.cfg || parseReal([])), salary: r.value, target: tg.value };
+    if (await sheets.hasSheet(id, REAL_SHEET)) await sheets.setValues(id, `'${REAL_SHEET}'!A1:B3`, realValues(cfg).slice(0, 3).map(x => x.slice(0, 2)));
     else { await sheets.addSheet(id, REAL_SHEET); await sheets.setValues(id, `'${REAL_SHEET}'!A1:F${realValues(cfg).length}`, realValues(cfg)); }
     U.real = { cfg, saved: true }; U.c2edit = null;
   } catch (err) { e.busy = false; e.error = `월급을 저장하지 못했어요: ${err.message}`; }
@@ -191,19 +192,21 @@ function cal2View() {
   });
   const sel = r.daily[(U.c2d || 1) - 1];
   const detail = !sel ? '' : sel.future ? `<p class="mut sm">아직 오지 않은 날이에요.</p>`
-    : `<div class="li"><span>월급 몫</span><span class="num pos">+${fmt(sel.income)}</span></div>`
-      + sel.lines.map(l => `<div class="li"><span>${esc(l.label)}</span><span class="num">−${fmt(-l.amount)}</span></div>`).join('')
+    : `<div class="c2h"><span>분류</span><span>내역</span></div>`
+      + sel.groups.map(g => `<div class="c2g"><div class="c2c"><b>${esc(g.cat)}</b>${g.lines.length > 1 ? `<span class="sm mu2 num">${sg(g.total)}</span>` : ''}</div><div class="c2rows">${g.lines.map(l =>
+        `<div class="c2r"><span>${esc(l.label)}</span><span class="num ${l.amount > 0 ? 'pos' : ''}">${sg(l.amount)}</span></div>`).join('')}</div></div>`).join('')
       + `<div class="li"><b>그날 손익</b><b class="num ${tone(sel.net)}">${sg(sel.net)}</b></div>`;
   const warn = r.warnings.map(w => `<div class="msg warn">${esc(w)}</div>`).join('');
   const invList = U.c2inv ? `<div class="sec">${inv.items.map(x =>
     `<div class="li sm"><span class="g"><span>${esc(x.name)}</span><span class="mut">남은 ${x.usesLeft}회${x.lastDate ? ` · 마지막 ${esc(x.lastDate.slice(5).replace('-', '/'))}` : ''}</span></span><span class="num">${fmt(x.left)}원</span></div>`).join('')}</div>` : '';
   return head + `<div class="pad"><div class="split"><div class="pane"><div class="sm mut">오늘까지 저축</div><div class="big num ${tone(r.saved)}">${sg(r.saved)}원</div>
+    <div class="sm mu2" style="margin:-8px 0 8px">시작 저축 ${fmt(r.target)}원 포함</div>
     ${warn}
     <div class="li"><span>하루 쓸 수 있는 돈</span><span class="num">${fmt(r.availablePerDay)}원</span></div>
     <button class="li" data-act="c2inv" aria-expanded="${!!U.c2inv}" style="width:100%;background:none;border:0;border-bottom:1px solid var(--line-soft);color:inherit;min-height:44px"><span>선결제 재고</span><span class="num">${fmt(inv.total)}원 ${U.c2inv ? '▴' : '▾'}</span></button>${invList}
     <div class="cal c2" style="margin-top:12px">${cells}</div></div>
     <div class="pane"><div class="list"><div class="sm mut" style="padding:10px 0 0">${m}월 ${U.c2d}일</div>${detail}</div>
-    <p class="sm mut" style="margin:16px 0 8px">월급 ${fmt(cfg.salary)}원 ÷ 31 = 하루 ${fmt(r.income)}원. 고정비(${esc(cfg.fixedCats.join('·'))})는 그 달 일수로 나눠 매일 빼요. 선결제는 쓴 날에 회당 몫만 빼요. 항목·사용일정은 시트의 '${REAL_SHEET}' 탭에서 고쳐요.</p>
+    <p class="sm mut" style="margin:16px 0 8px">월급 ${fmt(cfg.salary)}원 − 목표 저축 ${fmt(r.target)}원 = ${fmt(cfg.salary - r.target)}원 ÷ 31 = 하루 ${fmt(r.income)}원. 고정비(${esc(cfg.fixedCats.join('·'))})는 그 달 일수로 나눠 매일 빼요. 선결제는 쓴 날에 회당 몫만 빼요. 항목·사용일정은 시트의 '${REAL_SHEET}' 탭에서 고쳐요.</p>
     <button class="btn" data-act="c2edit" style="width:100%">월급 고치기</button></div></div></div>` + c2Modal(cfg);
 }
 
@@ -211,9 +214,13 @@ function c2Modal(cfg) {
   const e = U.c2edit;
   if (!e) return '';
   return `<div class="sheet-backdrop" data-act="c2editClose"><div class="sheet-content">
-    <div class="sheet-handle"></div><div class="sheet-title">월급 고치기</div>
+    <div class="sheet-handle"></div><div class="sheet-title">월급·목표 저축 고치기</div>
+    <label class="sm mut" for="c2Input">월급</label>
     <input type="text" id="c2Input" inputmode="text" autocomplete="off" value="${esc(String(cfg.salary))}" style="font-size:22px;font-weight:700" aria-describedby="c2Preview">
     <div class="sm mut" id="c2Preview" aria-live="polite">${esc(amountPreview(String(cfg.salary)))}</div>
+    <label class="sm mut" for="c2Target" style="display:block;margin-top:8px">월초에 먼저 저축할 금액</label>
+    <input type="text" id="c2Target" inputmode="text" autocomplete="off" value="${esc(String(cfg.target ?? 0))}" style="font-size:22px;font-weight:700" aria-describedby="c2TPreview">
+    <div class="sm mut" id="c2TPreview" aria-live="polite">${esc(amountPreview(String(cfg.target ?? 0), true))}</div>
     ${e.error ? `<div class="msg err">${esc(e.error)}</div>` : ''}
     <button class="btn p" data-act="c2editSave" ${e.busy ? 'disabled' : ''}>${e.busy ? '저장하는 중…' : '저장'}</button>
     <button class="btn" data-act="c2editClose" ${e.busy ? 'disabled' : ''}>취소</button>
@@ -419,7 +426,7 @@ const getCatIcon = cat => {
 // 계산식이 지금 금액과 같을 때만 식을 보여 준다(시트에서 금액만 고쳤다면 식은 낡은 것)
 const validFormula = tx => { const r = tx.formula ? evalAmount(tx.formula) : null; return !!(r && r.ok && r.value === tx.amount); };
 const amountInit = tx => (validFormula(tx) ? tx.formula : String(tx.amount));
-const amountPreview = text => { const r = evalAmount(text); return r.ok && r.value > 0 ? `= ${fmt(r.value)}원` : '계산식을 확인해 주세요.'; };
+const amountPreview = (text, allowZero = false) => { const r = evalAmount(text); return r.ok && (r.value > 0 || (allowZero && r.value === 0)) ? `= ${fmt(r.value)}원` : '계산식을 확인해 주세요.'; };
 
 function editTxView() {
   const tx = U.editingTx;
@@ -1426,7 +1433,7 @@ function onField(e) {
     updateListFoot(); return;
   }
   if (t.dataset.etsub && U.editingTx) { U.editingTx.sub = t.value; return; }
-  if (t.id === 'c2Input') { const pv = document.getElementById('c2Preview'); if (pv) pv.textContent = amountPreview(t.value); return; }
+  if (t.id === 'c2Input' || t.id === 'c2Target') { const pv = document.getElementById(t.id === 'c2Input' ? 'c2Preview' : 'c2TPreview'); if (pv) pv.textContent = amountPreview(t.value, t.id === 'c2Target'); return; }
   if (t.id === 'modalInput' && U.editModal === 'amount') { // 금액 계산식 미리보기
     const pv = document.getElementById('amtPreview');
     if (pv) { pv.textContent = amountPreview(t.value); pv.classList.remove('neg'); }

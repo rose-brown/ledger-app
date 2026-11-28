@@ -212,3 +212,12 @@ h2{font-size:15px;margin:20px 0 4px;color:var(--fg-strong)}
   .split .pane:last-child .list{margin-top:0;border-top:0}
   .split .pane:first-child{position:sticky;top:0}
 }
+
+/* 달력2 분류 표: 왼쪽 분류, 오른쪽 내역 */
+.c2h{display:flex;gap:12px;font-size:12px;color:var(--fg-subtle);padding:10px 0 4px}
+.c2h span:first-child{flex:0 0 76px}
+.c2g{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line-soft)}
+.c2c{flex:0 0 76px;display:flex;flex-direction:column;gap:2px;font-size:14px;color:var(--fg-strong)}
+.c2rows{flex:1;min-width:0}
+.c2r{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:28px;font-size:14px}
+.c2r span:first-child{overflow-wrap:anywhere}

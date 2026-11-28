@@ -5,6 +5,7 @@ import { DEFAULT_REAL, parseReal, realValues, dailyIncome, scheduleDates, useAmo
 const debit = (m, d, cat, amt, memo = '', sub = '') => [m, d, cat, '', amt, '', memo, sub];
 const pay = (m, d, how, amt, memo = '') => [m, d, '', how, '', amt, memo];
 const both = (m, d, cat, amt, memo, how = '삼성카드', sub = '') => [debit(m, d, cat, amt, memo, sub), pay(m, d, how, amt, memo)];
+const NOTARGET = { ...DEFAULT_REAL, target: 0 }; // 목표 저축 0이면 월급 전체 ÷ 31
 const NOV = (skinAmt = 573000) => [['month'],
   ...both(11, 5, '기부금', 30000, '후원'), ...both(11, 17, '주거비', 800000, '월세', '현금'),
   ...both(11, 25, '주거비', 9730, '가스'), ...both(11, 23, '보험료', 51880, 'DB'), ...both(11, 25, '보험료', 50010, '메리츠'),
@@ -62,40 +63,33 @@ test('parseReal/realValues: 왕복, 빈 시트는 기본값', () => {
 });
 
 test('realMonth: 고정비 하루 몫과 쓸 수 있는 돈', () => {
-  const r = realMonth({ rows: NOV(), cfg: DEFAULT_REAL, y: 2026, m: 11, todayStr: '2026-11-30' });
+  const r = realMonth({ rows: NOV(), cfg: NOTARGET, y: 2026, m: 11, todayStr: '2026-11-30' });
   assert.equal(r.days, 30); assert.equal(r.income, 141423);
   assert.equal(r.fixedPerDay, 33530); assert.equal(r.availablePerDay, 107893);
   assert.equal(r.daily[28].fixed, 33530); assert.equal(r.daily[29].fixed, 33540);
 });
 
 test('realMonth: 피부과 원 거래를 빼고 1회 몫을 더함, 보컬 4회는 월·일마다', () => {
-  const r = realMonth({ rows: NOV(), cfg: DEFAULT_REAL, y: 2026, m: 11, todayStr: '2026-11-30' });
+  const r = realMonth({ rows: NOV(), cfg: NOTARGET, y: 2026, m: 11, todayStr: '2026-11-30' });
   assert.equal(r.daily[26].spend, 57300);
   assert.equal(r.daily[26].net, 141423 - 33530 - 57300);
   assert.equal(r.daily[2].spend, 3000 + 60000);
   for (const d of [12, 19, 28]) assert.equal(r.daily[d - 1].spend, 60000);
   assert.equal(r.saved, 3077910);
-  assert.deepEqual(r.daily[26].lines.map(l => [l.kind, l.amount]).filter(x => x[0] !== 'fixed'), [['use', -57300]]);
+  assert.deepEqual(r.daily[26].groups.find(g => g.cat === '병원비').lines, [{ label: '피부과 1/10회', amount: -57300 }]);
 });
 
 test('realMonth: 시트 금액과 다르면 원 거래를 빼지 않는다', () => {
-  const r = realMonth({ rows: NOV(570000), cfg: DEFAULT_REAL, y: 2026, m: 11, todayStr: '2026-11-30' });
+  const r = realMonth({ rows: NOV(570000), cfg: NOTARGET, y: 2026, m: 11, todayStr: '2026-11-30' });
   assert.equal(r.daily[26].spend, 570000 + 57300);
 });
 
 test('realMonth: 오늘 이후 날짜는 future, 저축에 안 넣는다', () => {
-  const r = realMonth({ rows: NOV(), cfg: DEFAULT_REAL, y: 2026, m: 11, todayStr: '2026-11-10' });
+  const r = realMonth({ rows: NOV(), cfg: NOTARGET, y: 2026, m: 11, todayStr: '2026-11-10' });
   assert.deepEqual(r.daily[10], { day: 11, future: true });
   assert.equal(r.daily[9].future, undefined);
   const sum = r.daily.filter(x => !x.future).reduce((a, x) => a + x.net, 0);
   assert.equal(r.saved, sum + 141423 + 7);
-});
-
-test('realMonth: 고정비 카테고리는 지출 줄에서 빠지고 고정비 줄 하나로', () => {
-  const r = realMonth({ rows: NOV(), cfg: DEFAULT_REAL, y: 2026, m: 11, todayStr: '2026-11-30' });
-  const l17 = r.daily[16].lines;
-  assert.deepEqual(l17.map(l => l.kind), ['fixed']);
-  assert.equal(r.daily[16].spend, 0);
 });
 
 test('realMonth: 사용일정이 틀리면 원 거래를 그날 그대로 두고 경고를 돌려준다', () => {
@@ -103,5 +97,47 @@ test('realMonth: 사용일정이 틀리면 원 거래를 그날 그대로 두고
   const r = realMonth({ rows: NOV(), cfg, y: 2026, m: 11, todayStr: '2026-11-30' });
   assert.equal(r.daily[26].spend, 573000);
   assert.deepEqual(r.warnings, ['피부과 사용일정을 확인해 주세요.']);
-  assert.deepEqual(realMonth({ rows: NOV(), cfg: DEFAULT_REAL, y: 2026, m: 11, todayStr: '2026-11-30' }).warnings, []);
+  assert.deepEqual(realMonth({ rows: NOV(), cfg: NOTARGET, y: 2026, m: 11, todayStr: '2026-11-30' }).warnings, []);
+});
+
+test('dailyIncome: 목표 저축을 뺀 월급 ÷ 31', () => {
+  assert.equal(dailyIncome(4384120, 2000000), 76907);
+  assert.equal(dailyIncome(4384120, 0), 141423);
+});
+
+test('parseReal/realValues: 목표 저축 3행, 비면 기본 200만, 0도 허용', () => {
+  assert.equal(DEFAULT_REAL.target, 2000000);
+  assert.deepEqual(realValues(DEFAULT_REAL)[2], ['목표 저축', 2000000]);
+  const v = realValues(DEFAULT_REAL);
+  v[2] = ['목표 저축', 0]; assert.equal(parseReal(v).target, 0);
+  v[2] = []; assert.equal(parseReal(v).target, 2000000);
+  v[2] = ['목표 저축', '글자']; assert.equal(parseReal(v).target, 2000000);
+});
+
+test('realMonth: 목표 저축 200만 — 하루 월급 몫 76,907, 시작 저축 포함', () => {
+  const r = realMonth({ rows: NOV(), cfg: DEFAULT_REAL, y: 2026, m: 11, todayStr: '2026-11-30' });
+  assert.equal(r.income, 76907); assert.equal(r.availablePerDay, 76907 - 33530);
+  assert.equal(r.saved, 2000000 + 30 * 76907 - 1005910 - 300300 + 76907 + 3);
+  assert.equal(r.daily[0].income, 76907);
+});
+
+test('realMonth: 분류별 묶음 — 수입, 고정비(큰 금액순, 월세 먼저), 그 아래 자주 쓰는 순', () => {
+  const rows = [...NOV(), ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].flatMap(d => both(11, d, '식비', 5000, '식사')),
+    ...[1, 2, 3].flatMap(d => both(11, d, '쇼핑', 7000, '잡화'))];
+  const cfg = { ...NOTARGET, items: NOTARGET.items.filter(x => x.name === '피부과') };
+  const r = realMonth({ rows, cfg, y: 2026, m: 11, todayStr: '2026-11-30' });
+  assert.deepEqual(r.daily[2].groups.map(g => g.cat), ['수입', '주거비', '보험료', '통신비', '기부금', '식비', '쇼핑']);
+  assert.deepEqual(r.daily[26].groups.map(g => g.cat), ['수입', '주거비', '보험료', '통신비', '기부금', '병원비']);
+  const g = Object.fromEntries(r.daily[16].groups.map(x => [x.cat, x]));
+  assert.equal(g['주거비'].kind, 'fixed'); assert.equal(g['주거비'].total, -26991);
+  assert.equal(g['수입'].total, 141423);
+  assert.deepEqual(r.daily[2].groups.find(x => x.cat === '식비').lines.map(l => [l.label, l.amount]), [['김밥', -3000], ['식사', -5000]]);
+  assert.equal(r.daily[29].groups.find(x => x.cat === '보험료').total, -3406); // 말일에 나머지 10원
+  const net = r.daily[2]; assert.equal(net.net, net.groups.reduce((a, x) => a + x.total, 0));
+});
+
+test('realMonth: 선결제 사용 줄은 결제 때 카테고리 아래에 (보컬레슨은 10월 결제 → 기타 지출)', () => {
+  const rows = [...NOV(), ...both(10, 31, '기타 지출', 240000, '보컬레슨 4회')];
+  const r = realMonth({ rows, cfg: NOTARGET, y: 2026, m: 11, todayStr: '2026-11-30' });
+  assert.deepEqual(r.daily[2].groups.find(x => x.cat === '기타 지출').lines, [{ label: '보컬레슨 1/4회', amount: -60000 }]);
 });
