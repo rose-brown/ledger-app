@@ -8,7 +8,7 @@ import { tossPrompt, tossSchema, normalizeToss, tossDraft, payKey } from './src/
 import { recognize } from './src/claude.js';
 import { recognize as geminiRecognize } from './src/gemini.js';
 import { smsDraft } from './src/sms.js';
-import { subsOf, fixSub, subSpend, canon } from './src/subcat.js';
+import { subsOf, fixSub, subSpend, canon, NO_SUB } from './src/subcat.js';
 import { planRecat, verifyRecat } from './src/recat.js';
 import { evalAmount, nextJ } from './src/calc.js';
 import { REAL_SHEET, REAL_RANGE, DEFAULT_REAL, parseReal, realValues, inventory, realMonth } from './src/real.js';
@@ -291,24 +291,29 @@ function stmtView() {
 function recatModal() {
   const r = U.recat;
   if (!r) return '';
-  const cur = canon(r.cat);
+  const pc = r.pickCat, subs = subsOf(pc);
+  const unchanged = canon(pc) === canon(r.cat) && fixSub(pc, r.pickSub) === fixSub(r.cat, r.sub); // 바꿀 게 없으면 버튼 비활성
   return `<div class="sheet-backdrop" data-act="recatClose"><div class="sheet-content">
     <div class="sheet-handle"></div>
-    <div class="sheet-title">계정 바꾸기</div>
-    <div class="li"><span class="g"><span>${U.m}/${r.day} ${esc(r.memo || '(메모 없음)')}</span><span class="sm mut">${esc(r.cat)}</span></span><span class="num">${r.amount < 0 ? '−' : ''}${fmt(Math.abs(r.amount))}</span></div>
+    <div class="sheet-title">계정·소분류 바꾸기</div>
+    <div class="li"><span class="g"><span>${U.m}/${r.day} ${esc(r.memo || '(메모 없음)')}</span><span class="sm mut">${esc(r.cat)}${r.sub ? ' · ' + esc(r.sub) : ''}</span></span><span class="num">${r.amount < 0 ? '−' : ''}${fmt(Math.abs(r.amount))}</span></div>
     ${r.error ? `<div class="msg err">${esc(r.error)}</div>` : ''}
-    <div class="sheet-grid">${CATS.map(c => `<button class="sheet-grid-item ${canon(c) === cur ? 'selected' : ''}" data-act="recatPick" data-val="${esc(c)}" ${r.busy || canon(c) === cur ? 'disabled' : ''}><span>${esc(c)}</span></button>`).join('')}</div>
+    <div class="sm mut">계정</div>
+    <div class="sheet-grid">${CATS.map(c => `<button class="sheet-grid-item ${canon(c) === canon(pc) ? 'selected' : ''}" data-act="recatPick" data-val="${esc(c)}" aria-pressed="${canon(c) === canon(pc)}" ${r.busy ? 'disabled' : ''}><span>${esc(c)}</span></button>`).join('')}</div>
+    ${subs.length ? `<div class="sm mut">소분류</div>
+    <div class="sheet-grid">${['', ...subs].map(sv => `<button class="sheet-grid-item ${fixSub(pc, r.pickSub) === sv ? 'selected' : ''}" data-act="recatSub" data-val="${esc(sv)}" aria-pressed="${fixSub(pc, r.pickSub) === sv}" ${r.busy ? 'disabled' : ''}><span>${sv ? esc(sv) : '소분류 없음'}</span></button>`).join('')}</div>` : ''}
     ${r.busy ? '<div class="sm mut">시트에 쓰는 중…</div>' : ''}
+    <button class="btn p" data-act="recatApply" ${r.busy || unchanged ? 'disabled' : ''}>바꾸기</button>
     <button class="btn" data-act="recatClose" ${r.busy ? 'disabled' : ''}>취소</button>
   </div></div>`;
 }
 
-async function recatApply(newCat) {
+async function recatApply(newCat, newSub = '') {
   const r = U.recat, y = U.y, id = S.years[y];
   if (!r || r.busy || !id) return;
   r.busy = true; r.error = ''; render();
   try {
-    const { writes, expect } = planRecat(U.rows[y], r.rowNums, newCat);
+    const { writes, expect } = planRecat(U.rows[y], r.rowNums, newCat, newSub);
     const lo = Math.min(...r.rowNums), hi = Math.max(...r.rowNums);
     const fresh = [];
     (await sheets.getValues(id, `${TX}!A${lo}:I${hi}`)).forEach((row, i) => { fresh[lo - 1 + i] = row; });
@@ -338,7 +343,7 @@ function stmtMonth(st) {
     return `<div class="tree">` + (list.map((x, i) => {
       const key = name + '|' + x.sub, open = U.subRow === key;
       const det = open ? `<div class="det">${x.rows.slice().sort((a, b) => b.day - a.day).map(r =>
-        `<button class="li sm rc" data-recat="${r.rowNums.join(',')}" data-rcat="${esc(name)}" data-rday="${r.day}" data-ramt="${r.amount}" data-rmemo="${esc(r.memo)}"><span class="g"><span>${m}/${r.day} ${esc(r.memo || '(메모 없음)')}</span></span><span class="num">${r.amount < 0 ? '−' : ''}${fmt(Math.abs(r.amount))}</span></button>`).join('')}</div>` : '';
+        `<button class="li sm rc" data-recat="${r.rowNums.join(',')}" data-rcat="${esc(name)}" data-rday="${r.day}" data-ramt="${r.amount}" data-rmemo="${esc(r.memo)}" data-rsub="${esc(x.sub === NO_SUB ? '' : x.sub)}"><span class="g"><span>${m}/${r.day} ${esc(r.memo || '(메모 없음)')}</span></span><span class="num">${r.amount < 0 ? '−' : ''}${fmt(Math.abs(r.amount))}</span></button>`).join('')}</div>` : '';
       return `<button class="tr" data-subrow="${esc(key)}" aria-expanded="${open}"><span>${i === list.length - 1 ? '└' : '├'} ${esc(x.sub)} ${open ? '▾' : '▸'}</span><span class="num">${fmt(x.amount)}</span></button>${det}`;
     }).join('') || '<div class="sm mut" style="padding:8px">이 달 기록이 없어요.</div>') + `</div>`;
   };
@@ -1235,11 +1240,17 @@ $app.addEventListener('click', async e => {
   if (!t) return;
   if (t.dataset.recat) {
     const d = t.dataset;
-    U.recat = { rowNums: d.recat.split(',').map(Number), cat: d.rcat, day: +d.rday, amount: +d.ramt, memo: d.rmemo, busy: false, error: '' };
+    U.recat = { rowNums: d.recat.split(',').map(Number), cat: d.rcat, sub: d.rsub || '', pickCat: d.rcat, pickSub: d.rsub || '', day: +d.rday, amount: +d.ramt, memo: d.rmemo, busy: false, error: '' };
     render(); return;
   }
   if (t.dataset.act === 'recatClose') { if (U.recat && !U.recat.busy && (e.target === t || t.tagName === 'BUTTON')) { U.recat = null; render(); } return; }
-  if (t.dataset.act === 'recatPick') { recatApply(t.dataset.val); return; }
+  if (t.dataset.act === 'recatPick' && U.recat && !U.recat.busy) { // 계정을 고르면 소분류 목록이 그 계정 것으로 바뀐다
+    const r = U.recat; r.pickCat = t.dataset.val;
+    r.pickSub = canon(r.pickCat) === canon(r.cat) ? r.sub : '';
+    render(); return;
+  }
+  if (t.dataset.act === 'recatSub' && U.recat && !U.recat.busy) { U.recat.pickSub = t.dataset.val; render(); return; }
+  if (t.dataset.act === 'recatApply' && U.recat) { recatApply(U.recat.pickCat, U.recat.pickSub); return; }
   if (t.dataset.sv) { U.sview = t.dataset.sv; render(); return; }
   if (t.dataset.sub) { U.subOpen = U.subOpen === t.dataset.sub ? '' : t.dataset.sub; U.subRow = ''; render(); return; }
   if (t.dataset.subrow) { U.subRow = U.subRow === t.dataset.subrow ? '' : t.dataset.subrow; render(); return; }

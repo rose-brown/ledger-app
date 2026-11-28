@@ -35,3 +35,24 @@ test('subSpend rows carry rowNums incl. folded discount', () => {
   const c = subSpend(rows(), 11, '식비').find(x => x.sub === '커피');
   assert.deepEqual(c.rows, [{ row: 2, day: 1, memo: '스벅', amount: 4500, rowNums: [2, 3] }]);
 });
+
+test('planRecat: 새 카테고리 + 소분류 → H에 소분류', () => {
+  const { writes } = planRecat(rows(), [2, 3], '쇼핑', '화장품');
+  assert.deepEqual(writes.map(w => w.value), ['쇼핑', '화장품', '쇼핑', '화장품']);
+});
+test('planRecat: 같은 카테고리에서 소분류만 바꾸면 C·D는 건드리지 않고 H만 쓴다', () => {
+  const { writes } = planRecat(rows(), [2, 3], '식비', '간식');
+  assert.deepEqual(writes, [{ a1: "'1.Transaction'!H2", value: '간식' }, { a1: "'1.Transaction'!H3", value: '간식' }]);
+  // 소분류 없음으로 되돌리기(H 비움)도 같은 카테고리 안에서 가능
+  assert.deepEqual(planRecat(rows(), [2, 3], '식비', '').writes.map(w => w.value), ['', '']);
+});
+test('planRecat: 같은 카테고리·같은 소분류(앞 공백 무시)면 바꿀 게 없어 throw', () => {
+  assert.throws(() => planRecat(rows(), [2, 3], '식비', '커피'));
+  const r = rows(); r[1][7] = ' 커피';
+  assert.throws(() => planRecat(r, [2, 3], '식비', '커피'));
+  assert.throws(() => planRecat(rows(), [4], '식비', '')); // 소분류 비어 있던 거래를 그대로
+});
+test('planRecat: 그 카테고리에 없는 소분류는 빈칸으로(목록 밖 값 금지)', () => {
+  assert.deepEqual(planRecat(rows(), [4], '쇼핑', '식사').writes.map(w => w.value), ['쇼핑', '']);
+  assert.throws(() => planRecat(rows(), [4], '식비', '술이아님')); // 식비+빈칸 → 이미 그대로
+});
