@@ -37,6 +37,7 @@ const txStore = {
 // ---------- 공용 ----------
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
 const fmt = n => Math.round(n).toLocaleString('ko-KR');
+const spendLabel = n => (n > 0 ? '−' + fmt(n) : n < 0 ? '+' + fmt(-n) : '0'); // 지출은 −, 돌려받은(음수) 금액은 +
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const int = v => Math.max(0, Math.round(Number(String(v).replace(/[^\d.]/g, '')) || 0));
 const sheetId = s => (/\/d\/([\w-]+)/.exec(s) || [])[1] || String(s).trim();
@@ -439,15 +440,15 @@ function calView() {
   let cells = '일월화수목금토'.split('').map(w => `<span class="w">${w}</span>`).join('');
   for (let i = 0; i < first; i++) cells += '<span></span>';
   for (let d = 1; d <= days; d++) {
-    cells += `<button data-day="${d}" aria-pressed="${d === U.d}" class="${isToday(d) ? 'today' : ''}"><b>${d}</b>${byDay[d] ? `<i>−${fmt(byDay[d])}</i>` : ''}</button>`;
+    cells += `<button data-day="${d}" aria-pressed="${d === U.d}" class="${isToday(d) ? 'today' : ''}"><b>${d}</b>${byDay[d] ? `<i>${spendLabel(byDay[d])}</i>` : ''}</button>`;
   }
   const list = dayEntries(rows, U.m, U.d, { withRows: true });
   U.dayList = list;
   const items = list.length ? list.map((e, idx) => `<div class="li clickable" data-act="openEditTx" data-i="${idx}" role="button" tabindex="0">
       <span class="g"><span>${esc(e.merchant || '(메모 없음)')}</span>
       <span class="sm mut">${esc(e.cat)}${e.pay ? ' · ' + esc(e.pay) : ''}${e.counted ? '' : '<span class="badge">집계 안 됨</span>'}</span></span>
-      <span class="row-right"><span class="num">−${fmt(e.amount)}</span><span class="arr">›</span></span></div>`).join('') : `<p class="mut sm">이날 지출이 없어요.</p>`;
-  return head + `<div class="pad"><div class="split"><div class="pane"><div class="sm mut">이번 달 지출</div><div class="big num">−${fmt(total)}원</div>
+      <span class="row-right"><span class="num">${spendLabel(e.amount)}</span><span class="arr">›</span></span></div>`).join('') : `<p class="mut sm">이날 지출이 없어요.</p>`;
+  return head + `<div class="pad"><div class="split"><div class="pane"><div class="sm mut">이번 달 지출</div><div class="big num">${spendLabel(total)}원</div>
     ${U.note ? `<div class="msg ok">${esc(U.note)}</div>` : ''}
     <div class="cal">${cells}</div></div>
     <div class="pane"><div class="list"><div class="sm mut" style="padding:10px 0 0">${U.m}월 ${U.d}일</div>${items}</div></div></div></div>` + fab;
@@ -467,7 +468,7 @@ const getCatIcon = cat => {
 // 계산식이 지금 금액과 같을 때만 식을 보여 준다(시트에서 금액만 고쳤다면 식은 낡은 것)
 const validFormula = tx => { const r = tx.formula ? evalAmount(tx.formula) : null; return !!(r && r.ok && r.value === tx.amount); };
 const amountInit = tx => (validFormula(tx) ? tx.formula : String(tx.amount));
-const amountPreview = (text, allowZero = false) => { const r = evalAmount(text); return r.ok && (r.value > 0 || (allowZero && r.value === 0)) ? `= ${fmt(r.value)}원` : '계산식을 확인해 주세요.'; };
+const amountPreview = (text, anyAmount = false) => { const r = evalAmount(text); return r.ok && (anyAmount || r.value > 0) ? `= ${r.value < 0 ? '−' : ''}${fmt(Math.abs(r.value))}원` : '계산식을 확인해 주세요.'; };
 
 function editTxView() {
   const tx = U.editingTx;
@@ -484,7 +485,7 @@ function editTxView() {
           <div class="sheet-title">금액 수정</div>
           <input type="text" id="modalInput" inputmode="text" autocomplete="off" value="${esc(amountInit(tx))}" style="font-size:22px;font-weight:700" aria-describedby="amtPreview">
           <div class="op-row">${['+', '-', '*', '/'].map(o => `<button type="button" class="op" data-act="amtOp" data-op="${o}" aria-label="${{ '+': '더하기', '-': '빼기', '*': '곱하기', '/': '나누기' }[o]}">${{ '+': '+', '-': '−', '*': '×', '/': '÷' }[o]}</button>`).join('')}</div>
-          <div class="sm mut" id="amtPreview" aria-live="polite">${esc(amountPreview(amountInit(tx)))}</div>
+          <div class="sm mut" id="amtPreview" aria-live="polite">${esc(amountPreview(amountInit(tx), true))}</div>
           <button class="btn p" data-act="applyModal" data-modal="amount">확인</button>
         ` : U.editModal === 'cat' ? `
           <div class="sheet-title">카테고리 설정</div>
@@ -532,7 +533,7 @@ function editTxView() {
         <span>${esc(merchantTitle)}</span>
       </div>
       <div class="detail-amt-box" data-act="editTxModal" data-modal="amount">
-        <span class="detail-amt">−${fmt(tx.amount)}원</span>
+        <span class="detail-amt">${spendLabel(tx.amount)}원</span>
         <span class="detail-pencil">✎</span>
       </div>
       ${validFormula(tx) ? `<div class="sm mut" style="text-align:right">계산식 ${esc(tx.formula)}</div>` : ''}
@@ -1091,8 +1092,8 @@ async function saveEditTx() {
   const cat = (tx.cat || '').replace(/ 외 \d+$/, '').trim();
   const pay = (tx.pay || '').trim();
 
-  if (amount <= 0) {
-    U.error = '금액은 0원보다 커야 해요.';
+  if (!Number.isFinite(amount)) { // 0원·음수도 허용(예: 친구에게 현금으로 돌려받은 경우)
+    U.error = '금액을 확인해 주세요.';
     render(); return;
   }
   if (!cat) {
@@ -1325,7 +1326,7 @@ $app.addEventListener('click', async e => {
     if (U.editingTx) {
       if (modalType === 'amount') {
         const r = evalAmount(val || '');
-        if (!r.ok || r.value <= 0) {
+        if (!r.ok) {
           const pv = document.getElementById('amtPreview');
           if (pv) { pv.textContent = '계산식을 확인해 주세요.'; pv.classList.add('neg'); }
           return;
@@ -1483,7 +1484,7 @@ function onField(e) {
   if (t.id === 'c2Start') { if (e.type === 'input') c2LiveTarget(t.value, t.selectionStart ?? t.value.length); return; } // 저장은 입력을 멈춘 뒤·칸을 벗어날 때(change는 다시 그릴 때도 떠서 쓰지 않음)
   if (t.id === 'modalInput' && U.editModal === 'amount') { // 금액 계산식 미리보기
     const pv = document.getElementById('amtPreview');
-    if (pv) { pv.textContent = amountPreview(t.value); pv.classList.remove('neg'); }
+    if (pv) { pv.textContent = amountPreview(t.value, true); pv.classList.remove('neg'); }
     return;
   }
   if (!d) return;

@@ -32,3 +32,10 @@ test('nextJ: J열의 다른 사람 데이터는 덮어쓰지 않는다', () => {
   assert.equal(nextJ('=15000/2', ''), '=15000/2');              // 시트 수식(읽으면 글자 '=…')도 보존
   assert.equal(nextJ('메모', '1+1'), '메모');
 });
+
+test('evalAmount: 0원과 음수도 계산된다(돌려받은 돈)', () => {
+  assert.deepEqual(evalAmount('51000-51000'), { ok: true, value: 0, plain: false });
+  assert.deepEqual(evalAmount('0'), { ok: true, value: 0, plain: true });
+  assert.equal(evalAmount('51000-60000').value, -9000);
+  assert.equal(evalAmount('-51,000').value, -51000);
+});

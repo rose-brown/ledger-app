@@ -103,3 +103,12 @@ test('dayEntries withRows: 첫 차변 행 J열 계산식', () => {
   const onJPayRow = [['month'], [11, 27, '병원비', '', 573000, '', '여신티켓', '피부'], [...pay, '', '1+1']];
   assert.equal(dayEntries(onJPayRow, 11, 27, { withRows: true })[0].formula, '');
 });
+
+test('dayEntries: 금액 0원·음수(돌려받은 돈) 거래도 목록에 남는다', () => {
+  const mk = a => [['month'], [11, 8, '교통비', '', a, '', '코레일', '기차·항공'], [11, 8, '', '삼성카드', '', a, '코레일']];
+  const [z] = dayEntries(mk(0), 11, 8);
+  assert.deepEqual([z.merchant, z.amount, z.counted], ['코레일', 0, true]);
+  const [n] = dayEntries(mk(-9000), 11, 8);
+  assert.equal(n.amount, -9000);
+  assert.equal(monthSpend(mk(-9000), 11).total, -9000);
+});
