@@ -238,3 +238,10 @@ h2{font-size:15px;margin:20px 0 4px;color:var(--fg-strong)}
 
 .c2sub{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
 .c2in span{white-space:nowrap}
+
+/* 고정비는 한 줄씩, 높이를 줄여서 */
+.c2g.fixed{padding:3px 8px;margin:1px -8px;gap:12px}
+.c2g.fixed .c2r{min-height:20px;font-size:13px;line-height:1.3}
+.c2g.fixed .c2r span:first-child{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c2g.fixed .c2r .num{flex:none}
+.c2g.fixed .c2c{font-size:13px;line-height:1.3;min-height:20px}
