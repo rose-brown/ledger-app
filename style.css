@@ -10,28 +10,9 @@
   --dim:rgba(23,23,25,.52); --paper:#ffffff; --paper-fg:#2e2f33;
   --shadow:0 0 1px rgba(0,0,0,.08),0 1px 4px rgba(0,0,0,.08),0 2px 8px rgba(0,0,0,.12);
   --shadow-heavy:0 0 8px rgba(0,0,0,.08),0 8px 16px rgba(0,0,0,.08),0 16px 20px rgba(0,0,0,.12);
+  color-scheme:light;
   --font:"Pretendard JP",Pretendard,"Noto Sans KR",-apple-system,BlinkMacSystemFont,system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
 }
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --page:#0f0f10; --surface:#1b1c1e; --surface-alt:#141415; --elevated:#212225;
-  --fg:#f7f7f8; --fg-strong:#ffffff; --fg-muted:rgba(194,196,200,.88); --fg-subtle:rgba(174,176,182,.61);
-  --line:rgba(112,115,124,.28); --line-soft:rgba(112,115,124,.22); --line-strong:rgba(194,196,200,.52);
-  --fill:rgba(112,115,124,.22); --fill-strong:rgba(112,115,124,.28);
-  --primary:#3385ff; --primary-strong:#1a75ff; --on-primary:#ffffff;
-  --pos:#1ed45a; --warn:#ffa938; --neg:#ff6363; --pos-fg:#1ed45a; --warn-fg:#ffa938; --neg-fg:#ff6363; --violet-fg:#9e86fc;
-  --inverse-bg:#f7f7f8; --inverse-fg:#171719; --inverse-primary:#0066ff; --dim:rgba(0,0,0,.66); --paper:#f7f7f8; --paper-fg:#2e2f33;
-  --shadow:0 0 0 1px rgba(112,115,124,.28); --shadow-heavy:0 0 0 1px rgba(112,115,124,.32);
-  color-scheme:dark}}
-:root[data-theme="dark"]{
-  --page:#0f0f10; --surface:#1b1c1e; --surface-alt:#141415; --elevated:#212225;
-  --fg:#f7f7f8; --fg-strong:#ffffff; --fg-muted:rgba(194,196,200,.88); --fg-subtle:rgba(174,176,182,.61);
-  --line:rgba(112,115,124,.28); --line-soft:rgba(112,115,124,.22); --line-strong:rgba(194,196,200,.52);
-  --fill:rgba(112,115,124,.22); --fill-strong:rgba(112,115,124,.28);
-  --primary:#3385ff; --primary-strong:#1a75ff; --on-primary:#ffffff;
-  --pos:#1ed45a; --warn:#ffa938; --neg:#ff6363; --pos-fg:#1ed45a; --warn-fg:#ffa938; --neg-fg:#ff6363; --violet-fg:#9e86fc;
-  --inverse-bg:#f7f7f8; --inverse-fg:#171719; --inverse-primary:#0066ff; --dim:rgba(0,0,0,.66); --paper:#f7f7f8; --paper-fg:#2e2f33;
-  --shadow:0 0 0 1px rgba(112,115,124,.28); --shadow-heavy:0 0 0 1px rgba(112,115,124,.32);
-  color-scheme:dark}
 /* 아래는 이 앱 레이아웃 (토큰은 위 프로토타입 값 그대로) */
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%}
@@ -221,3 +202,13 @@ h2{font-size:15px;margin:20px 0 4px;color:var(--fg-strong)}
 /* 달력2 */
 .cal.c2 button:disabled{opacity:.4}
 .cal.c2 i.pos{color:var(--primary)}
+
+/* 라이트 고정. 갤럭시 폴드를 펼친 넓은 화면(700px~): 달력은 왼쪽, 목록은 오른쪽 */
+.split{display:block}
+@media (min-width:700px){
+  .app:has(.split){max-width:980px}
+  .app:has(.split) .tabs{width:min(980px,100%)}
+  .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start}
+  .split .pane:last-child .list{margin-top:0;border-top:0}
+  .split .pane:first-child{position:sticky;top:0}
+}

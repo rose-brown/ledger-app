@@ -197,14 +197,14 @@ function cal2View() {
   const warn = r.warnings.map(w => `<div class="msg warn">${esc(w)}</div>`).join('');
   const invList = U.c2inv ? `<div class="sec">${inv.items.map(x =>
     `<div class="li sm"><span class="g"><span>${esc(x.name)}</span><span class="mut">남은 ${x.usesLeft}회${x.lastDate ? ` · 마지막 ${esc(x.lastDate.slice(5).replace('-', '/'))}` : ''}</span></span><span class="num">${fmt(x.left)}원</span></div>`).join('')}</div>` : '';
-  return head + `<div class="pad"><div class="sm mut">오늘까지 저축</div><div class="big num ${tone(r.saved)}">${sg(r.saved)}원</div>
+  return head + `<div class="pad"><div class="split"><div class="pane"><div class="sm mut">오늘까지 저축</div><div class="big num ${tone(r.saved)}">${sg(r.saved)}원</div>
     ${warn}
     <div class="li"><span>하루 쓸 수 있는 돈</span><span class="num">${fmt(r.availablePerDay)}원</span></div>
     <button class="li" data-act="c2inv" aria-expanded="${!!U.c2inv}" style="width:100%;background:none;border:0;border-bottom:1px solid var(--line-soft);color:inherit;min-height:44px"><span>선결제 재고</span><span class="num">${fmt(inv.total)}원 ${U.c2inv ? '▴' : '▾'}</span></button>${invList}
-    <div class="cal c2" style="margin-top:12px">${cells}</div>
-    <div class="list"><div class="sm mut" style="padding:10px 0 0">${m}월 ${U.c2d}일</div>${detail}</div>
+    <div class="cal c2" style="margin-top:12px">${cells}</div></div>
+    <div class="pane"><div class="list"><div class="sm mut" style="padding:10px 0 0">${m}월 ${U.c2d}일</div>${detail}</div>
     <p class="sm mut" style="margin:16px 0 8px">월급 ${fmt(cfg.salary)}원 ÷ 31 = 하루 ${fmt(r.income)}원. 고정비(${esc(cfg.fixedCats.join('·'))})는 그 달 일수로 나눠 매일 빼요. 선결제는 쓴 날에 회당 몫만 빼요. 항목·사용일정은 시트의 '${REAL_SHEET}' 탭에서 고쳐요.</p>
-    <button class="btn" data-act="c2edit" style="width:100%">월급 고치기</button></div>` + c2Modal(cfg);
+    <button class="btn" data-act="c2edit" style="width:100%">월급 고치기</button></div></div></div>` + c2Modal(cfg);
 }
 
 function c2Modal(cfg) {
@@ -399,10 +399,10 @@ function calView() {
       <span class="g"><span>${esc(e.merchant || '(메모 없음)')}</span>
       <span class="sm mut">${esc(e.cat)}${e.pay ? ' · ' + esc(e.pay) : ''}${e.counted ? '' : '<span class="badge">집계 안 됨</span>'}</span></span>
       <span class="row-right"><span class="num">−${fmt(e.amount)}</span><span class="arr">›</span></span></div>`).join('') : `<p class="mut sm">이날 지출이 없어요.</p>`;
-  return head + `<div class="pad"><div class="sm mut">이번 달 지출</div><div class="big num">−${fmt(total)}원</div>
+  return head + `<div class="pad"><div class="split"><div class="pane"><div class="sm mut">이번 달 지출</div><div class="big num">−${fmt(total)}원</div>
     ${U.note ? `<div class="msg ok">${esc(U.note)}</div>` : ''}
-    <div class="cal">${cells}</div>
-    <div class="list"><div class="sm mut" style="padding:10px 0 0">${U.m}월 ${U.d}일</div>${items}</div></div>` + fab;
+    <div class="cal">${cells}</div></div>
+    <div class="pane"><div class="list"><div class="sm mut" style="padding:10px 0 0">${U.m}월 ${U.d}일</div>${items}</div></div></div></div>` + fab;
 }
 
 const CAT_ICONS = {
