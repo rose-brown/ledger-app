@@ -10,7 +10,7 @@ import { recognize as geminiRecognize } from './src/gemini.js';
 import { smsDraft } from './src/sms.js';
 import { subsOf, fixSub, subSpend, canon } from './src/subcat.js';
 import { planRecat, verifyRecat } from './src/recat.js';
-import { evalAmount } from './src/calc.js';
+import { evalAmount, nextJ } from './src/calc.js';
 import { REAL_SHEET, REAL_RANGE, DEFAULT_REAL, parseReal, realValues, inventory, realMonth } from './src/real.js';
 import { initGoogle, getToken, signedIn, sheets, onRetryNotice, uploadReceiptToDrive, renameDriveFile } from './src/google.js';
 import { IS_RANGE, parseStatement, visible } from './src/statement.js';
@@ -194,9 +194,11 @@ function cal2View() {
     : `<div class="li"><span>월급 몫</span><span class="num pos">+${fmt(sel.income)}</span></div>`
       + sel.lines.map(l => `<div class="li"><span>${esc(l.label)}</span><span class="num">−${fmt(-l.amount)}</span></div>`).join('')
       + `<div class="li"><b>그날 손익</b><b class="num ${tone(sel.net)}">${sg(sel.net)}</b></div>`;
-  const invList = U.c2inv ? `<div class="sec">${inv.warnings.map(w => `<div class="msg warn">${esc(w)}</div>`).join('')}${inv.items.map(x =>
+  const warn = r.warnings.map(w => `<div class="msg warn">${esc(w)}</div>`).join('');
+  const invList = U.c2inv ? `<div class="sec">${inv.items.map(x =>
     `<div class="li sm"><span class="g"><span>${esc(x.name)}</span><span class="mut">남은 ${x.usesLeft}회${x.lastDate ? ` · 마지막 ${esc(x.lastDate.slice(5).replace('-', '/'))}` : ''}</span></span><span class="num">${fmt(x.left)}원</span></div>`).join('')}</div>` : '';
   return head + `<div class="pad"><div class="sm mut">오늘까지 저축</div><div class="big num ${tone(r.saved)}">${sg(r.saved)}원</div>
+    ${warn}
     <div class="li"><span>하루 쓸 수 있는 돈</span><span class="num">${fmt(r.availablePerDay)}원</span></div>
     <button class="li" data-act="c2inv" aria-expanded="${!!U.c2inv}" style="width:100%;background:none;border:0;border-bottom:1px solid var(--line-soft);color:inherit;min-height:44px"><span>선결제 재고</span><span class="num">${fmt(inv.total)}원 ${U.c2inv ? '▴' : '▾'}</span></button>${invList}
     <div class="cal c2" style="margin-top:12px">${cells}</div>
@@ -1067,12 +1069,15 @@ async function saveEditTx() {
     let updatedRows = [];
     const m = U.m, d = U.d;
     const sub = fixSub(cat, tx.sub); // H열 소분류 (I열이 메모)
-    const formula = validFormula({ formula: tx.formula, amount }) ? tx.formula : ''; // J열 계산식
+    const newFormula = validFormula({ formula: tx.formula, amount }) ? tx.formula : ''; // J열 계산식
+    const firstRaw = raw.find(x => x.row[2] && !x.row[3]);
+    const formula = nextJ(firstRaw?.row[9], newFormula); // J열의 다른 데이터는 보존
+    const keepJ = i => raw[i]?.row[9] ?? '';
 
     if (raw.length === 2) {
       updatedRows = [
         [m, d, cat, '', amount, '', merchant, sub, memo, formula],
-        [m, d, '', pay, '', amount, merchant, '', memo, ''],
+        [m, d, '', pay, '', amount, merchant, '', memo, keepJ(1)],
       ];
     } else if (raw.length === 1) {
       updatedRows = [
@@ -1082,7 +1087,6 @@ async function saveEditTx() {
       updatedRows = raw.map(x => {
         const row = [...x.row];
         while (row.length < 10) row.push('');
-        row[9] = '';
         return row;
       });
       const firstDebit = updatedRows.find(r => r[2] && !r[3]);

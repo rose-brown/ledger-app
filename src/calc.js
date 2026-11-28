@@ -37,3 +37,10 @@ export function evalAmount(text) {
   if (bad || i !== tokens.length || !Number.isFinite(value)) return FAIL;
   return { ok: true, value: Math.round(value), plain: /^\d+(\.\d+)?$/.test(src) };
 }
+
+// J열에 새로 쓸 값. 비었거나 앱이 쓴 계산식(연산자가 있는 식)일 때만 바꾸고, 그 밖의 값(숫자·시트 수식·메모)은 그대로 둔다.
+export function nextJ(oldJ, formula) {
+  const old = oldJ ?? '';
+  const mine = old === '' || (typeof old === 'string' && (() => { const r = evalAmount(old); return r.ok && !r.plain; })());
+  return mine ? formula : old;
+}

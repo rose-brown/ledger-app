@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evalAmount } from '../src/calc.js';
+import { evalAmount, nextJ } from '../src/calc.js';
 
 test('evalAmount: 사칙연산과 괄호', () => {
   assert.deepEqual(evalAmount('573000/10'), { ok: true, value: 57300, plain: false });
@@ -20,4 +20,15 @@ test('evalAmount: 숫자 하나는 plain', () => {
 test('evalAmount: 잘못된 식은 ok:false', () => {
   for (const bad of ['1/0', '5+', '2*(3', 'abc', 'alert(1)', '', '  ', '1+*2'])
     assert.deepEqual(evalAmount(bad), { ok: false }, bad);
+});
+
+test('nextJ: J열의 다른 사람 데이터는 덮어쓰지 않는다', () => {
+  assert.equal(nextJ('', '573000/10'), '573000/10');           // 빈 칸이면 새 식
+  assert.equal(nextJ('1+2', ''), '');                           // 앱이 쓴 옛 식은 지울 수 있다
+  assert.equal(nextJ('1+2', '3*4'), '3*4');
+  assert.equal(nextJ(undefined, ''), '');
+  assert.equal(nextJ(1430000, '10/2'), 1430000);                // 숫자는 사용자 데이터 → 보존
+  assert.equal(nextJ(1430000, ''), 1430000);
+  assert.equal(nextJ('=15000/2', ''), '=15000/2');              // 시트 수식(읽으면 글자 '=…')도 보존
+  assert.equal(nextJ('메모', '1+1'), '메모');
 });

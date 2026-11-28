@@ -97,3 +97,11 @@ test('realMonth: 고정비 카테고리는 지출 줄에서 빠지고 고정비 
   assert.deepEqual(l17.map(l => l.kind), ['fixed']);
   assert.equal(r.daily[16].spend, 0);
 });
+
+test('realMonth: 사용일정이 틀리면 원 거래를 그날 그대로 두고 경고를 돌려준다', () => {
+  const cfg = { ...DEFAULT_REAL, items: DEFAULT_REAL.items.map(x => (x.name === '피부과' ? { ...x, schedule: '11/27부터 14일 마다x' } : x)) };
+  const r = realMonth({ rows: NOV(), cfg, y: 2026, m: 11, todayStr: '2026-11-30' });
+  assert.equal(r.daily[26].spend, 573000);
+  assert.deepEqual(r.warnings, ['피부과 사용일정을 확인해 주세요.']);
+  assert.deepEqual(realMonth({ rows: NOV(), cfg: DEFAULT_REAL, y: 2026, m: 11, todayStr: '2026-11-30' }).warnings, []);
+});

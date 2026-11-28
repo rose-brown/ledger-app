@@ -111,10 +111,11 @@ export function realMonth({ rows, cfg, y, m, todayStr }) {
   for (const c of CATS) if (!skip(c)) (cd.get(c) || []).forEach((v, i) => { spend[i] += v; });
 
   const useLines = Array.from({ length: days }, () => []);
-  const originals = [];
+  const originals = [], warnings = [];
   for (const it of cfg.items) {
-    if (it.month === m && hasPaidRow(rows, it)) { spend[it.day - 1] -= it.amount; originals.push(it); }
     const p = plan(it, y);
+    if (!p.ok) warnings.push(`${it.name} 사용일정을 확인해 주세요.`); // 일정을 못 읽으면 원 거래를 그날 그대로 둔다
+    if (p.ok && it.month === m && hasPaidRow(rows, it)) { spend[it.day - 1] -= it.amount; originals.push(it); }
     p.dates.forEach((d, i) => {
       if (!d.startsWith(`${y}-${pad(m)}-`)) return;
       const day = +d.slice(8);
@@ -136,5 +137,5 @@ export function realMonth({ rows, cfg, y, m, todayStr }) {
     });
   }
   const saved = daily.reduce((a, x) => a + (x.future ? 0 : x.net), 0) + (DIVISOR - days) * income + (cfg.salary - DIVISOR * income);
-  return { days, income, fixedPerDay, availablePerDay: income - fixedPerDay, saved, daily };
+  return { days, income, fixedPerDay, availablePerDay: income - fixedPerDay, saved, daily, warnings };
 }
