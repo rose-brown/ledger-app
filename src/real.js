@@ -109,7 +109,6 @@ export function realMonth({ rows, cfg, y, m, todayStr }) {
   const cd = catDaily(rows, m, days), fixedSet = new Set(cfg.fixedCats);
   const skip = c => fixedSet.has(c) || c === '이월금';
   // 고정비: 실제 결제 항목(월세·보험사·통신사…)마다 월 금액 ÷ 일수(소수 버림), 남는 원은 말일. 카테고리는 월 금액이 큰 순, 항목도 큰 순.
-  const won = n => n.toLocaleString('ko-KR');
   const fixedCats = cfg.fixedCats.map(c => {
     const found = new Map();
     for (let d = 1; d <= days; d++) for (const e of dayEntries(rows, m, d)) {
@@ -119,7 +118,7 @@ export function realMonth({ rows, cfg, y, m, todayStr }) {
     if (rest !== 0) found.set(`${c} 기타`, (found.get(`${c} 기타`) || 0) + rest);
     const items = [...found.entries()].filter(([, a]) => a !== 0).sort((a, b) => b[1] - a[1]).map(([label, amount]) => {
       const per = Math.floor(amount / days);
-      return { label: `${label} (월 ${won(amount)} ÷ ${days})`, amount, per, extra: amount - per * days };
+      return { label, amount, per, extra: amount - per * days };
     });
     return { cat: c, total: sumArr(items.map(x => x.amount)), per: sumArr(items.map(x => x.per)), items };
   }).filter(x => x.items.length).sort((a, b) => b.total - a.total);

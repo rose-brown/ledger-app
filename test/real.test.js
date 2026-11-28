@@ -131,8 +131,8 @@ test('realMonth: 분류별 묶음 — 수입, 고정비(큰 금액순, 월세 �
   assert.deepEqual(r.daily[26].groups.map(g => g.cat), ['수입', '주거비', '보험료', '통신비', '기부금', '병원비']);
   const g = Object.fromEntries(r.daily[16].groups.map(x => [x.cat, x]));
   assert.equal(g['주거비'].kind, 'fixed'); assert.equal(g['주거비'].total, -(26666 + 324));
-  assert.deepEqual(g['주거비'].lines, [{ label: '월세 (월 800,000 ÷ 30)', amount: -26666 }, { label: '가스 (월 9,730 ÷ 30)', amount: -324 }]);
-  assert.deepEqual(g['보험료'].lines.map(l => l.label), ['DB (월 51,880 ÷ 30)', '메리츠 (월 50,010 ÷ 30)']);
+  assert.deepEqual(g['주거비'].lines, [{ label: '월세', amount: -26666 }, { label: '가스', amount: -324 }]);
+  assert.deepEqual(g['보험료'].lines.map(l => l.label), ['DB', '메리츠']);
   assert.ok(Object.values(g).every(x => x.lines.every(l => !l.label.includes('일할'))));
   assert.equal(g['수입'].total, 141423);
   assert.deepEqual(r.daily[2].groups.find(x => x.cat === '식비').lines.map(l => [l.label, l.amount]), [['김밥', -3000], ['식사', -5000]]);

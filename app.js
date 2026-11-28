@@ -135,21 +135,55 @@ async function showCal2(force = false) {
   U.loading = false; render();
 }
 
+// 달력2 설정(월급·시작 저축)을 시트 '실소비' 탭에 쓴다. 탭이 없으면 만든다.
+async function persistReal(cfg) {
+  const id = S.years[CAL2.y];
+  await getToken();
+  if (await sheets.hasSheet(id, REAL_SHEET)) await sheets.setValues(id, `'${REAL_SHEET}'!A1:B3`, realValues(cfg).slice(0, 3).map(x => x.slice(0, 2)));
+  else { await sheets.addSheet(id, REAL_SHEET); await sheets.setValues(id, `'${REAL_SHEET}'!A1:F${realValues(cfg).length}`, realValues(cfg)); }
+  U.real = { cfg, saved: true };
+}
+
 async function saveSalary() {
-  const e = U.c2edit, y = CAL2.y, id = S.years[y];
-  if (!e || e.busy || !id) return;
-  const r = evalAmount(document.getElementById('c2Input')?.value || ''), tg = evalAmount(document.getElementById('c2Target')?.value || '');
-  if (!r.ok || r.value <= 0 || !tg.ok || tg.value < 0) { e.error = '계산식을 확인해 주세요.'; render(); return; }
-  if (tg.value >= r.value) { e.error = '목표 저축은 월급보다 작아야 해요.'; render(); return; }
+  const e = U.c2edit;
+  if (!e || e.busy || !S.years[CAL2.y]) return;
+  const r = evalAmount(document.getElementById('c2Input')?.value || '');
+  const cur = U.real?.cfg || parseReal([]);
+  if (!r.ok || r.value <= 0) { e.error = '계산식을 확인해 주세요.'; render(); return; }
+  if (cur.target >= r.value) { e.error = '월급은 시작 저축보다 커야 해요.'; render(); return; }
   e.busy = true; e.error = ''; render();
-  try {
-    await getToken();
-    const cfg = { ...(U.real?.cfg || parseReal([])), salary: r.value, target: tg.value };
-    if (await sheets.hasSheet(id, REAL_SHEET)) await sheets.setValues(id, `'${REAL_SHEET}'!A1:B3`, realValues(cfg).slice(0, 3).map(x => x.slice(0, 2)));
-    else { await sheets.addSheet(id, REAL_SHEET); await sheets.setValues(id, `'${REAL_SHEET}'!A1:F${realValues(cfg).length}`, realValues(cfg)); }
-    U.real = { cfg, saved: true }; U.c2edit = null;
-  } catch (err) { e.busy = false; e.error = `월급을 저장하지 못했어요: ${err.message}`; }
+  try { await persistReal({ ...cur, salary: r.value }); U.c2edit = null; }
+  catch (err) { e.busy = false; e.error = `월급을 저장하지 못했어요: ${err.message}`; }
   render();
+}
+
+// 상단의 시작 저축 입력: 칠 때마다 바로 계산하고(input), 입력을 마치면 시트에 저장(change)
+function c2LiveTarget(text, caret) {
+  const cfg = U.real?.cfg || parseReal([]), r = evalAmount(text);
+  U.c2tText = text;
+  U.c2tBad = !(r.ok && r.value >= 0 && r.value < cfg.salary);
+  clearTimeout(U.c2tTimer);
+  if (!U.c2tBad) { U.real = { ...(U.real || { saved: false }), cfg: { ...cfg, target: r.value } }; U.c2tTimer = setTimeout(c2SaveTarget, 800); }
+  c2Rerender(caret);
+}
+
+async function c2SaveTarget() {
+  clearTimeout(U.c2tTimer); U.c2tTimer = null;
+  if (U.c2tBad || !U.real) return;
+  try { await persistReal(U.real.cfg); U.c2tErr = ''; }
+  catch (err) { U.c2tErr = `시작 저축을 저장하지 못했어요: ${err.message}`; }
+  const el = document.activeElement, typing = el?.id === 'c2Start', caret = typing ? el.selectionStart : 0;
+  if (!typing) U.c2tText = undefined; // 입력 중이면 친 글자를 그대로 둔다
+  typing ? c2Rerender(caret) : render();
+}
+
+// 입력칸을 다시 그리면서 포커스·커서를 되돌린다. 이때 생기는 focusout은 저장 신호가 아니다.
+function c2Rerender(caret) {
+  U.c2tRendering = true;
+  render();
+  const el = document.getElementById('c2Start');
+  if (el) { el.focus(); try { el.setSelectionRange(caret, caret); } catch {} }
+  setTimeout(() => { U.c2tRendering = false; }, 0);
 }
 
 // ---------- 화면 그리기 ----------
@@ -193,14 +227,17 @@ function cal2View() {
   const sel = r.daily[(U.c2d || 1) - 1];
   const detail = !sel ? '' : sel.future ? `<p class="mut sm">아직 오지 않은 날이에요.</p>`
     : `<div class="c2h"><span>분류</span><span>내역</span></div>`
-      + sel.groups.map(g => `<div class="c2g"><div class="c2c"><b>${esc(g.cat)}</b>${g.lines.length > 1 ? `<span class="sm mu2 num">${sg(g.total)}</span>` : ''}</div><div class="c2rows">${g.lines.map(l =>
+      + sel.groups.map(g => `<div class="c2g ${g.kind === 'fixed' ? 'fixed' : ''}"><div class="c2c"><b>${esc(g.cat)}</b>${g.lines.length > 1 ? `<span class="sm mu2 num">${sg(g.total)}</span>` : ''}</div><div class="c2rows">${g.lines.map(l =>
         `<div class="c2r"><span>${esc(l.label)}</span><span class="num ${l.amount > 0 ? 'pos' : ''}">${sg(l.amount)}</span></div>`).join('')}</div></div>`).join('')
       + `<div class="li"><b>그날 손익</b><b class="num ${tone(sel.net)}">${sg(sel.net)}</b></div>`;
   const warn = r.warnings.map(w => `<div class="msg warn">${esc(w)}</div>`).join('');
   const invList = U.c2inv ? `<div class="sec">${inv.items.map(x =>
     `<div class="li sm"><span class="g"><span>${esc(x.name)}</span><span class="mut">남은 ${x.usesLeft}회${x.lastDate ? ` · 마지막 ${esc(x.lastDate.slice(5).replace('-', '/'))}` : ''}</span></span><span class="num">${fmt(x.left)}원</span></div>`).join('')}</div>` : '';
-  return head + `<div class="pad"><div class="split"><div class="pane"><div class="sm mut">오늘까지 저축</div><div class="big num ${tone(r.saved)}">${sg(r.saved)}원</div>
-    <div class="sm mu2" style="margin:-8px 0 8px">시작 저축 ${fmt(r.target)}원 포함</div>
+  return head + `<div class="pad"><div class="split"><div class="pane"><div class="c2top">
+      <div class="c2start"><label class="sm mut" for="c2Start">시작 저축</label>
+        <div class="c2in"><input type="text" id="c2Start" class="num ${U.c2tBad ? 'bad' : ''}" inputmode="text" autocomplete="off" value="${esc(U.c2tText ?? String(cfg.target ?? 0))}" aria-invalid="${!!U.c2tBad}" aria-describedby="c2Hint"><span class="sm mut">원</span></div></div>
+      <div class="c2saved"><div class="sm mut">오늘까지 저축</div><div class="num c2big ${tone(r.saved)}">${sg(r.saved)}원</div></div></div>
+    <div class="sm ${U.c2tBad || U.c2tErr ? 'neg' : 'mu2'}" id="c2Hint" aria-live="polite" style="margin-bottom:8px">${esc(U.c2tBad ? '계산식을 확인해 주세요. 월급보다 작아야 해요.' : U.c2tErr || '월초에 먼저 저축하는 금액이에요. 바꾸면 바로 계산해요.')}</div>
     ${warn}
     <div class="li"><span>하루 쓸 수 있는 돈</span><span class="num">${fmt(r.availablePerDay)}원</span></div>
     <button class="li" data-act="c2inv" aria-expanded="${!!U.c2inv}" style="width:100%;background:none;border:0;border-bottom:1px solid var(--line-soft);color:inherit;min-height:44px"><span>선결제 재고</span><span class="num">${fmt(inv.total)}원 ${U.c2inv ? '▴' : '▾'}</span></button>${invList}
@@ -214,13 +251,11 @@ function c2Modal(cfg) {
   const e = U.c2edit;
   if (!e) return '';
   return `<div class="sheet-backdrop" data-act="c2editClose"><div class="sheet-content">
-    <div class="sheet-handle"></div><div class="sheet-title">월급·목표 저축 고치기</div>
+    <div class="sheet-handle"></div><div class="sheet-title">월급 고치기</div>
     <label class="sm mut" for="c2Input">월급</label>
     <input type="text" id="c2Input" inputmode="text" autocomplete="off" value="${esc(String(cfg.salary))}" style="font-size:22px;font-weight:700" aria-describedby="c2Preview">
     <div class="sm mut" id="c2Preview" aria-live="polite">${esc(amountPreview(String(cfg.salary)))}</div>
-    <label class="sm mut" for="c2Target" style="display:block;margin-top:8px">월초에 먼저 저축할 금액</label>
-    <input type="text" id="c2Target" inputmode="text" autocomplete="off" value="${esc(String(cfg.target ?? 0))}" style="font-size:22px;font-weight:700" aria-describedby="c2TPreview">
-    <div class="sm mut" id="c2TPreview" aria-live="polite">${esc(amountPreview(String(cfg.target ?? 0), true))}</div>
+
     ${e.error ? `<div class="msg err">${esc(e.error)}</div>` : ''}
     <button class="btn p" data-act="c2editSave" ${e.busy ? 'disabled' : ''}>${e.busy ? '저장하는 중…' : '저장'}</button>
     <button class="btn" data-act="c2editClose" ${e.busy ? 'disabled' : ''}>취소</button>
@@ -1433,7 +1468,8 @@ function onField(e) {
     updateListFoot(); return;
   }
   if (t.dataset.etsub && U.editingTx) { U.editingTx.sub = t.value; return; }
-  if (t.id === 'c2Input' || t.id === 'c2Target') { const pv = document.getElementById(t.id === 'c2Input' ? 'c2Preview' : 'c2TPreview'); if (pv) pv.textContent = amountPreview(t.value, t.id === 'c2Target'); return; }
+  if (t.id === 'c2Input') { const pv = document.getElementById('c2Preview'); if (pv) pv.textContent = amountPreview(t.value); return; }
+  if (t.id === 'c2Start') { if (e.type === 'input') c2LiveTarget(t.value, t.selectionStart ?? t.value.length); return; } // 저장은 입력을 멈춘 뒤·칸을 벗어날 때(change는 다시 그릴 때도 떠서 쓰지 않음)
   if (t.id === 'modalInput' && U.editModal === 'amount') { // 금액 계산식 미리보기
     const pv = document.getElementById('amtPreview');
     if (pv) { pv.textContent = amountPreview(t.value); pv.classList.remove('neg'); }
@@ -1468,6 +1504,7 @@ function onField(e) {
 // iOS Safari는 select·date에서 input 이벤트를 안 낼 때가 있어 change도 듣는다.
 $app.addEventListener('input', onField);
 $app.addEventListener('change', onField);
+$app.addEventListener('focusout', e => { if (e.target.id === 'c2Start' && U.c2tTimer && !U.c2tRendering && document.activeElement?.id !== 'c2Start') c2SaveTarget(); }); // 입력칸을 벗어나면 바로 저장
 $app.addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.target.id === 'modalInput' || e.target.id === 'confirmModalInput')) {
     e.preventDefault();

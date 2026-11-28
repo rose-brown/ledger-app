@@ -221,3 +221,17 @@ h2{font-size:15px;margin:20px 0 4px;color:var(--fg-strong)}
 .c2rows{flex:1;min-width:0}
 .c2r{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:28px;font-size:14px}
 .c2r span:first-child{overflow-wrap:anywhere}
+
+/* 달력2 상단: 왼쪽 시작 저축 입력, 오른쪽 오늘까지 저축 */
+.c2top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:4px}
+.c2start{flex:0 1 150px;min-width:0}
+.c2in{display:flex;align-items:center;gap:6px}
+.c2in input{min-width:0;text-align:right;font-size:18px;font-weight:700}
+.c2in input.bad{border-color:var(--neg-fg)}
+.c2saved{text-align:right}
+.c2big{font-size:24px;font-weight:700;letter-spacing:-.02em;color:var(--fg-strong)}
+.c2big.pos{color:var(--pos-fg)}.c2big.neg{color:var(--neg-fg)}
+/* 고정비는 매일 같은 자리라 옅은 회색 배경에 작게 */
+.c2g.fixed{background:var(--fill);border-radius:8px;border-bottom:0;margin:2px -8px;padding:6px 8px}
+.c2g.fixed .c2r{min-height:22px;font-size:13px}
+.c2g.fixed .c2c{font-size:13px}
