@@ -330,7 +330,7 @@ function stmtMonth(st) {
     const man = n => (n >= 10000 ? `${+(n / 10000).toFixed(1)}만원` : `${fmt(n)}원`);
     const vs = diff === null ? '' : diff === 0 ? '지난달과 같은 속도로 쓰는 중' : `지난달보다 ${man(Math.abs(diff))} ${diff < 0 ? '덜' : '더'} 쓰는 중`;
     const vo = r.variableLeft < 0;
-    return `<div class="dstrip" role="group" aria-label="날짜 선택">${strip}</div>
+    return `<div class="split"><div class="pane"><div class="dstrip" role="group" aria-label="날짜 선택">${strip}</div>
     <div class="sm mu2">${m}/${sday}까지 변동비 예산 ${fmt(r.variableBudget)}원 중</div>
     <div class="big num ${vo ? 'neg' : ''}">${vo ? `${fmt(-r.variableLeft)}원 더 썼어요` : `${fmt(r.variableLeft)}원 남았어요`}</div>
     <div class="trk big-trk" aria-hidden="true"><span class="${vo ? 'o' : ''}" style="width:${pct(r.variableSpent, r.variableBudget)}%"></span></div>
@@ -345,10 +345,10 @@ function stmtMonth(st) {
       <circle class="td" cx="${tp.x}" cy="${tp.y}" r="3.5"/>
     </svg>
     <div class="sm mut">${prev ? '<span class="lg c">이번 달</span> <span class="lg p">지난달</span> ' : ''}<span class="lg l">변동비 예산</span></div>
-    ${vs ? `<div class="sm" style="margin-top:4px"><b>${vs}</b></div>` : ''}
-    ${warn}
+    ${vs ? `<div class="sm" style="margin-top:4px"><b>${vs}</b></div>` : ''}</div>
+    <div class="pane">${warn}
     ${group('변동비', r.variable)}${group('고정비', r.fixed)}
-    ${tail}`;
+    ${tail}</div></div>`;
   }
   return `<div class="sm mut">${m}월 예산 ${fmt(r.budget)}원 중</div>
     <div class="big num ${over ? 'neg' : ''}">${over ? `${fmt(-r.left)}원 더 썼어요` : `${fmt(r.left)}원 남았어요`}</div>
