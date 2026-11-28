@@ -77,7 +77,7 @@ test('realMonth: 피부과 원 거래를 빼고 1회 몫을 더함, 보컬 4회�
   assert.equal(r.daily[2].spend, 3000 + 60000);
   for (const d of [12, 19, 28]) assert.equal(r.daily[d - 1].spend, 60000);
   assert.equal(r.saved, 3077910);
-  assert.deepEqual(r.daily[26].groups.find(g => g.cat === '병원비').lines, [{ label: '피부과 1/10회', amount: -57300 }]);
+  assert.deepEqual(r.daily[26].groups.find(g => g.cat === '병원비').lines, [{ label: '피부과 1/10회', amount: -57300, sub: '피부' }]);
 });
 
 test('realMonth: 시트 금액과 다르면 원 거래를 빼지 않는다', () => {
@@ -153,4 +153,14 @@ test('realMonth: 다른 해의 달도 항목 일정은 기준 연도로 계산 (
   assert.equal(r.daily[7].spend, 57300); assert.equal(r.daily[21].spend, 57300);
   assert.equal(r.daily.reduce((a, x) => a + x.spend, 0), 57300 * 2);
   assert.equal(realMonth(jan).daily.reduce((a, x) => a + x.spend, 0), 0); // 기준 연도를 안 주면 보는 해 기준
+});
+
+test('realMonth: 고정비를 뺀 중간 합계(afterFixed)와 소분류(sub)', () => {
+  const rows = [...NOV(), ...both(11, 4, '식비', 900, '자판기', '삼성카드', '간식')];
+  const r = realMonth({ rows, cfg: NOTARGET, y: 2026, m: 11, todayStr: '2026-11-30' });
+  assert.equal(r.daily[3].afterFixed, 141423 - 33529);
+  assert.equal(r.daily[29].afterFixed, 141423 - (33529 + 40)); // 말일은 고정비 나머지 포함
+  const l = r.daily[3].groups.find(g => g.cat === '식비').lines;
+  assert.deepEqual(l, [{ label: '자판기', amount: -900, sub: '간식' }]);
+  assert.equal(r.daily[2].groups.find(g => g.cat === '식비').lines[0].sub, undefined); // 소분류 없으면 키 없음
 });

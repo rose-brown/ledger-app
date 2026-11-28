@@ -161,8 +161,10 @@ async function saveSalary() {
 }
 
 // 상단의 시작 저축 입력: 칠 때마다 바로 계산하고(input), 입력을 마치면 시트에 저장(change)
+// 시작 저축은 만원 단위로 입력한다(200 → 2,000,000원). 계산식·소수도 가능.
+const man10k = won => String(+(won / 10000).toFixed(4));
 function c2LiveTarget(text, caret) {
-  const cfg = U.real?.cfg || parseReal([]), r = evalAmount(text);
+  const cfg = U.real?.cfg || parseReal([]), r = evalAmount(`(${text})*10000`);
   U.c2tText = text;
   U.c2tBad = !(r.ok && r.value >= 0 && r.value < cfg.salary);
   clearTimeout(U.c2tTimer);
@@ -230,17 +232,18 @@ function cal2View() {
   const sel = r.daily[(U.c2d || 1) - 1];
   const detail = !sel ? '' : sel.future ? `<p class="mut sm">아직 오지 않은 날이에요.</p>`
     : `<div class="c2h"><span>분류</span><span>내역</span></div>`
-      + sel.groups.map(g => `<div class="c2g ${g.kind === 'fixed' ? 'fixed' : ''}"><div class="c2c"><b>${esc(g.cat)}</b>${g.lines.length > 1 ? `<span class="sm mu2 num">${sg(g.total)}</span>` : ''}</div><div class="c2rows">${g.lines.map(l =>
-        `<div class="c2r"><span>${esc(l.label)}</span><span class="num ${l.amount > 0 ? 'pos' : ''}">${sg(l.amount)}</span></div>`).join('')}</div></div>`).join('')
+      + sel.groups.map((g, i) => `<div class="c2g ${g.kind === 'fixed' ? 'fixed' : ''}"><div class="c2c"><b>${esc(g.cat)}</b><span class="sm mu2 num">${sg(g.total)}</span></div><div class="c2rows">${g.lines.map(l =>
+        `<div class="c2r"><span>${esc(l.label)}${l.sub ? `<span class="sm mu2"> · ${esc(l.sub)}</span>` : ''}</span><span class="num ${l.amount > 0 ? 'pos' : ''}">${sg(l.amount)}</span></div>`).join('')}</div></div>`
+        + (g.kind === 'fixed' && sel.groups[i + 1]?.kind !== 'fixed' ? `<div class="c2sub"><span>월급 몫 − 고정비</span><b class="num">${sg(sel.afterFixed)}</b></div>` : '')).join('')
       + `<div class="li"><b>그날 손익</b><b class="num ${tone(sel.net)}">${sg(sel.net)}</b></div>`;
   const warn = r.warnings.map(w => `<div class="msg warn">${esc(w)}</div>`).join('');
   const invList = U.c2inv ? `<div class="sec">${inv.items.map(x =>
     `<div class="li sm"><span class="g"><span>${esc(x.name)}</span><span class="mut">남은 ${x.usesLeft}회${x.lastDate ? ` · 마지막 ${esc(x.lastDate.slice(5).replace('-', '/'))}` : ''}</span></span><span class="num">${fmt(x.left)}원</span></div>`).join('')}</div>` : '';
   return head + `<div class="pad"><div class="split"><div class="pane"><div class="c2top">
       <div class="c2start"><label class="sm mut" for="c2Start">시작 저축</label>
-        <div class="c2in"><input type="text" id="c2Start" class="num ${U.c2tBad ? 'bad' : ''}" inputmode="text" autocomplete="off" value="${esc(U.c2tText ?? String(cfg.target ?? 0))}" aria-invalid="${!!U.c2tBad}" aria-describedby="c2Hint"><span class="sm mut">원</span></div></div>
-      <div class="c2saved"><div class="sm mut">오늘까지 저축</div><div class="num c2big ${tone(r.saved)}">${sg(r.saved)}원</div></div></div>
-    <div class="sm ${U.c2tBad || U.c2tErr ? 'neg' : 'mu2'}" id="c2Hint" aria-live="polite" style="margin-bottom:8px">${esc(U.c2tBad ? '계산식을 확인해 주세요. 월급보다 작아야 해요.' : U.c2tErr || '월초에 먼저 저축하는 금액이에요. 바꾸면 바로 계산해요.')}</div>
+        <div class="c2in"><input type="text" id="c2Start" class="num ${U.c2tBad ? 'bad' : ''}" inputmode="text" autocomplete="off" value="${esc(U.c2tText ?? man10k(cfg.target ?? 0))}" aria-invalid="${!!U.c2tBad}" aria-describedby="c2Hint"><span class="sm mut">만원</span></div></div>
+      <div class="c2saved"><div class="sm mut">오늘까지 저축 · 시작 저축 포함</div><div class="num c2big ${tone(r.saved)}">${sg(r.saved)}원</div></div></div>
+    <div class="sm ${U.c2tBad || U.c2tErr ? 'neg' : 'mu2'}" id="c2Hint" aria-live="polite" style="margin-bottom:8px">${esc(U.c2tBad ? '계산식을 확인해 주세요. 월급보다 작아야 해요.' : U.c2tErr || '월초에 먼저 저축하는 금액이에요(만원 단위). 바꾸면 바로 계산해요.')}</div>
     ${warn}
     <div class="li"><span>하루 쓸 수 있는 돈</span><span class="num">${fmt(r.availablePerDay)}원</span></div>
     <button class="li" data-act="c2inv" aria-expanded="${!!U.c2inv}" style="width:100%;background:none;border:0;border-bottom:1px solid var(--line-soft);color:inherit;min-height:44px"><span>선결제 재고</span><span class="num">${fmt(inv.total)}원 ${U.c2inv ? '▴' : '▾'}</span></button>${invList}

@@ -138,7 +138,7 @@ export function realMonth({ rows, cfg, y, m, todayStr, baseYear = y }) {
       if (!d.startsWith(`${y}-${pad(m)}-`)) return;
       const day = +d.slice(8);
       addCat(cat, day, p.amounts[i]);
-      useLines[day - 1].push({ cat, label: `${it.name} ${i + 1}/${it.total}회`, amount: -p.amounts[i] });
+      useLines[day - 1].push({ cat, label: `${it.name} ${i + 1}/${it.total}회`, amount: -p.amounts[i], sub: String(pr?.[7] ?? '').trim() });
     });
   }
   const spend = Array(days).fill(0);
@@ -158,16 +158,16 @@ export function realMonth({ rows, cfg, y, m, todayStr, baseYear = y }) {
     });
     const fx = -fixedGroups.reduce((a, g) => a + g.total, 0);
     const lines = new Map();
-    const push = (cat, label, amount) => { if (!lines.has(cat)) lines.set(cat, []); lines.get(cat).push({ label, amount }); };
-    dayEntries(rows, m, d)
+    const push = (cat, label, amount, sub = '') => { if (!lines.has(cat)) lines.set(cat, []); lines.get(cat).push(sub ? { label, amount, sub } : { label, amount }); };
+    dayEntries(rows, m, d, { withRows: true })
       .filter(e => e.counted && !skip(e.cat.replace(/ 외 \d+$/, '')) && !originals.some(o => o.day === d && o.amount === e.amount))
-      .forEach(e => push(e.cat.replace(/ 외 \d+$/, ''), e.merchant || e.cat, -e.amount));
-    useLines[d - 1].forEach(u => push(u.cat, u.label, u.amount));
+      .forEach(e => push(e.cat.replace(/ 외 \d+$/, ''), e.merchant || e.cat, -e.amount, e.sub));
+    useLines[d - 1].forEach(u => push(u.cat, u.label, u.amount, u.sub));
     const idx = c => { const k = order.indexOf(c); return k < 0 ? order.length : k; };
     const spendGroups = [...lines.entries()].sort((a, b) => idx(a[0]) - idx(b[0]))
       .map(([cat, ls]) => ({ cat, kind: 'spend', total: sumArr(ls.map(l => l.amount)), lines: ls }));
     daily.push({
-      day: d, income, fixed: fx, spend: spend[d - 1], net: income - fx - spend[d - 1],
+      day: d, income, fixed: fx, afterFixed: income - fx, spend: spend[d - 1], net: income - fx - spend[d - 1],
       groups: [{ cat: '수입', kind: 'income', total: income, lines: [{ label: '월급 몫', amount: income }] }, ...fixedGroups, ...spendGroups],
     });
   }

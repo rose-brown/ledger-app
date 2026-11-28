@@ -235,3 +235,6 @@ h2{font-size:15px;margin:20px 0 4px;color:var(--fg-strong)}
 .c2g.fixed{background:var(--fill);border-radius:8px;border-bottom:0;margin:2px -8px;padding:6px 8px}
 .c2g.fixed .c2r{min-height:22px;font-size:13px}
 .c2g.fixed .c2c{font-size:13px}
+
+.c2sub{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.c2in span{white-space:nowrap}
