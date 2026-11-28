@@ -114,7 +114,7 @@ async function showCalendar(force = false) {
 }
 
 // 달력2: 2026년 11월 고정. 설정(월급·선결제)은 사본 시트 '실소비' 탭, 없으면 코드 기본값.
-const CAL2 = { y: 2026, m: 11 };
+const REAL_YEAR = 2026; // '실소비' 탭(월급·시작 저축·선결제)은 이 연도 파일에 둔다. 다른 해·달도 같은 설정으로 본다.
 async function loadReal(y, force = false) {
   if (U.real && !force) return U.real;
   const id = S.years[y];
@@ -128,16 +128,19 @@ async function loadReal(y, force = false) {
 async function showCal2(force = false) {
   U.screen = 'cal2'; U.error = '';
   const t = today();
-  if (!U.c2d) U.c2d = t.startsWith(`${CAL2.y}-${String(CAL2.m).padStart(2, '0')}-`) ? +t.slice(8, 10) : 30;
-  if (!S.years[CAL2.y] || !signedIn()) { render(); return; }
+  if (!U.c2y) { U.c2y = +t.slice(0, 4); U.c2m = +t.slice(5, 7); }
+  const key = `${U.c2y}-${U.c2m}`; // 달이 바뀌면 선택일을 기본값(이번 달 오늘, 아니면 말일)으로
+  if (U.c2key !== key) { U.c2key = key; U.c2d = defaultDay(U.c2y, U.c2m, t, new Date(U.c2y, U.c2m, 0).getDate()); }
+  if (!S.years[U.c2y] || !signedIn()) { render(); return; }
   U.loading = true; render();
-  try { await Promise.all([loadYear(CAL2.y, force), loadReal(CAL2.y, force)]); } catch (e) { U.error = e.message; }
+  try { await Promise.all([loadYear(U.c2y, force), S.years[REAL_YEAR] ? loadReal(REAL_YEAR, force) : null]); } catch (e) { U.error = e.message; }
   U.loading = false; render();
 }
 
 // 달력2 설정(월급·시작 저축)을 시트 '실소비' 탭에 쓴다. 탭이 없으면 만든다.
 async function persistReal(cfg) {
-  const id = S.years[CAL2.y];
+  const id = S.years[REAL_YEAR];
+  if (!id) throw new Error(`${REAL_YEAR}년 시트가 연결돼 있지 않아요`);
   await getToken();
   if (await sheets.hasSheet(id, REAL_SHEET)) await sheets.setValues(id, `'${REAL_SHEET}'!A1:B3`, realValues(cfg).slice(0, 3).map(x => x.slice(0, 2)));
   else { await sheets.addSheet(id, REAL_SHEET); await sheets.setValues(id, `'${REAL_SHEET}'!A1:F${realValues(cfg).length}`, realValues(cfg)); }
@@ -146,7 +149,7 @@ async function persistReal(cfg) {
 
 async function saveSalary() {
   const e = U.c2edit;
-  if (!e || e.busy || !S.years[CAL2.y]) return;
+  if (!e || e.busy || !S.years[REAL_YEAR]) return;
   const r = evalAmount(document.getElementById('c2Input')?.value || '');
   const cur = U.real?.cfg || parseReal([]);
   if (!r.ok || r.value <= 0) { e.error = '계산식을 확인해 주세요.'; render(); return; }
@@ -207,8 +210,8 @@ const sfmt = n => (n < 0 ? '−' + fmt(-n) : fmt(n)); // 지출은 음수(시트
 
 // 달력2: 월급 ÷ 31을 매일 +, 실제 소비를 −로 뺀 하루 손익 달력
 function cal2View() {
-  const { y, m } = CAL2, sg = n => (n < 0 ? '−' : '+') + fmt(Math.abs(n));
-  const head = `<div class="bar"><span class="t">${y}년 ${m}월 실소비</span><span class="r"><button class="ib" data-act="c2reload" aria-label="새로고침">↻</button></span></div>`;
+  const y = U.c2y, m = U.c2m, sg = n => (n < 0 ? '−' : '+') + fmt(Math.abs(n));
+  const head = `<div class="bar"><button class="ib" data-act="c2prev" aria-label="이전 달">‹</button><span class="t">${y}년 ${m}월 실소비</span><button class="ib" data-act="c2next" aria-label="다음 달">›</button><span class="r"><button class="ib" data-act="c2reload" aria-label="새로고침">↻</button></span></div>`;
   if (!ready()) return head + `<div class="pad"><div class="msg warn">처음 쓰려면 설정이 필요해요.</div><button class="btn p" data-act="settings">설정 열기</button></div>`;
   if (!S.years[y]) return head + `<div class="pad"><div class="msg warn">${y}년 시트가 연결돼 있지 않아요.</div><button class="btn" data-act="settings">설정에서 추가</button></div>`;
   if (!signedIn()) return head + `<div class="pad"><p class="mut">시트를 보려면 Google 로그인이 필요해요.</p><button class="btn p" data-act="login">Google 로그인</button></div>`;
@@ -216,7 +219,7 @@ function cal2View() {
   if (U.error) return head + `<div class="pad"><div class="msg err">${esc(U.error)}</div><button class="btn" data-act="c2reload">다시 시도</button></div>`;
   const rows = U.rows[y], cfg = (U.real || { cfg: parseReal([]) }).cfg;
   if (!rows) return head + `<div class="spin">불러오는 중…</div>`;
-  const t = today(), r = realMonth({ rows, cfg, y, m, todayStr: t }), inv = inventory(cfg, t, y);
+  const t = today(), r = realMonth({ rows, cfg, y, m, todayStr: t, baseYear: REAL_YEAR }), inv = inventory(cfg, t, REAL_YEAR);
   const first = new Date(y, m - 1, 1).getDay();
   let cells = '일월화수목금토'.split('').map(w => `<span class="w">${w}</span>`).join('') + '<span></span>'.repeat(first);
   r.daily.forEach(x => {
@@ -1257,6 +1260,11 @@ $app.addEventListener('click', async e => {
     U.d = 1; U.note = ''; showStatement();
   } else if (act === 'sreload') showStatement(true);
   else if (act === 'c2reload') showCal2(true);
+  else if (act === 'c2prev' || act === 'c2next') {
+    U.c2m += act === 'c2prev' ? -1 : 1;
+    if (U.c2m < 1) { U.c2m = 12; U.c2y--; } if (U.c2m > 12) { U.c2m = 1; U.c2y++; }
+    U.c2inv = false; showCal2();
+  }
   else if (act === 'c2inv') { U.c2inv = !U.c2inv; render(); }
   else if (act === 'c2edit') { U.c2edit = { busy: false, error: '' }; render(); setTimeout(() => document.getElementById('c2Input')?.select(), 50); }
   else if (act === 'c2editSave') saveSalary();

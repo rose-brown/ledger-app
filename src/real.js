@@ -104,7 +104,7 @@ export function inventory(cfg, todayStr, year = +String(todayStr).slice(0, 4)) {
 const paidRow = (rows, it) => rows.find(r => r && num(r[0]) === it.month && num(r[1]) === it.day && CATS.includes(r[2]) && num(r[4]) === it.amount);
 const sumArr = a => (a || []).reduce((x, y) => x + y, 0);
 
-export function realMonth({ rows, cfg, y, m, todayStr }) {
+export function realMonth({ rows, cfg, y, m, todayStr, baseYear = y }) {
   const days = new Date(y, m, 0).getDate(), target = cfg.target ?? 0, income = dailyIncome(cfg.salary, target);
   const cd = catDaily(rows, m, days), fixedSet = new Set(cfg.fixedCats);
   const skip = c => fixedSet.has(c) || c === '이월금';
@@ -131,7 +131,7 @@ export function realMonth({ rows, cfg, y, m, todayStr }) {
   const useLines = Array.from({ length: days }, () => []);
   const originals = [], warnings = [];
   for (const it of cfg.items) {
-    const p = plan(it, y), pr = paidRow(rows, it), cat = pr ? pr[2] : '선결제';
+    const p = plan(it, baseYear), pr = paidRow(rows, it), cat = pr ? pr[2] : '선결제';
     if (!p.ok) warnings.push(`${it.name} 사용일정을 확인해 주세요.`); // 일정을 못 읽으면 원 거래를 그날 그대로 둔다
     if (p.ok && it.month === m && pr) { addCat(cat, it.day, -it.amount); originals.push(it); }
     p.dates.forEach((d, i) => {

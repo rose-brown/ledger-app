@@ -145,3 +145,12 @@ test('realMonth: 선결제 사용 줄은 결제 때 카테고리 아래에 (보�
   const r = realMonth({ rows, cfg: NOTARGET, y: 2026, m: 11, todayStr: '2026-11-30' });
   assert.deepEqual(r.daily[2].groups.find(x => x.cat === '기타 지출').lines, [{ label: '보컬레슨 1/4회', amount: -60000 }]);
 });
+
+test('realMonth: 다른 해의 달도 항목 일정은 기준 연도로 계산 (2027년 1월에 피부과 1/8, 1/22)', () => {
+  const cfg = { ...NOTARGET, items: NOTARGET.items.filter(x => x.name === '피부과') };
+  const jan = { rows: [['month']], cfg, y: 2027, m: 1, todayStr: '2027-01-31' };
+  const r = realMonth({ ...jan, baseYear: 2026 });
+  assert.equal(r.daily[7].spend, 57300); assert.equal(r.daily[21].spend, 57300);
+  assert.equal(r.daily.reduce((a, x) => a + x.spend, 0), 57300 * 2);
+  assert.equal(realMonth(jan).daily.reduce((a, x) => a + x.spend, 0), 0); // 기준 연도를 안 주면 보는 해 기준
+});
