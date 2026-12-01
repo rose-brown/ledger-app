@@ -1,22 +1,32 @@
-// 브라우저 전용: Google 로그인(Identity Services 토큰 모델) + Sheets API v4 + Drive API v3.
+// 브라우저 전용: Google 로그인(Identity Services 토큰 모델) + Sheets API v4 + Drive API v3 + 파일 선택 창(Picker).
+// 권한은 drive.file 하나: 앱이 만든 파일과 사용자가 파일 선택 창에서 고른 파일만 열 수 있다(계정의 다른 시트는 못 봄).
 import { fetchRetry } from './retry.js';
-const SCOPE = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file';
+const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const API = 'https://sheets.googleapis.com/v4/spreadsheets';
 const TOKEN_KEY = 'ledger.gtoken';
 
 let client = null;
 let waiting = null; // 지금 토큰을 기다리는 {resolve, reject}
+let needConsent = false; // 권한이 빠진 채 로그인했으면 다음엔 동의 화면을 강제로
 
 export function initGoogle(clientId) {
   return new Promise((resolve, reject) => {
     const done = () => {
       client = google.accounts.oauth2.initTokenClient({
         client_id: clientId, scope: SCOPE,
+        include_granted_scopes: false, // 예전에 받은 넓은 권한(spreadsheets)을 토큰에 섞지 않는다
         callback: r => {
           const w = waiting; waiting = null;
           if (!w) return;
           if (r.error) return w.reject(new Error(r.error_description || r.error));
-          try { localStorage.setItem(TOKEN_KEY, JSON.stringify({ token: r.access_token, exp: Date.now() + r.expires_in * 1000 })); } catch {}
+          // 권한 체크를 풀면 토큰은 오지만 시트 요청이 404/403이 된다 → 저장하지 않고 다음엔 동의 화면을 다시 띄운다.
+          if (!google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) {
+            needConsent = true;
+            try { localStorage.removeItem(TOKEN_KEY); } catch {}
+            return w.reject(new Error('"이 앱으로 연 Google Drive 파일" 권한이 필요해요. 다시 로그인해서 그 항목을 체크해 주세요.'));
+          }
+          needConsent = false;
+          try { localStorage.setItem(TOKEN_KEY, JSON.stringify({ token: r.access_token, exp: Date.now() + r.expires_in * 1000, scope: SCOPE })); } catch {}
           w.resolve(r.access_token);
         },
         // 로그인 창을 닫거나 팝업이 막히면 여기로 온다.
@@ -36,7 +46,8 @@ export function initGoogle(clientId) {
 function saved() {
   try {
     const t = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null');
-    return t && t.exp > Date.now() + 60000 ? t.token : null;
+    // 권한이 바뀌기 전에 저장된 토큰은 버리고 다시 받는다.
+    return t && t.scope === SCOPE && t.exp > Date.now() + 60000 ? t.token : null;
   } catch { return null; }
 }
 
@@ -49,11 +60,46 @@ export function getToken(force = false) {
     if (waiting) waiting.reject(new Error('다른 로그인 요청으로 바뀌었어요'));
     const timer = setTimeout(() => { waiting = null; reject(new Error('Google 로그인 응답이 없어요. 다시 시도해 주세요')); }, 120000);
     waiting = { resolve: v => { clearTimeout(timer); resolve(v); }, reject: e => { clearTimeout(timer); reject(e); } };
-    client.requestAccessToken({ prompt: '' });
+    client.requestAccessToken({ prompt: needConsent ? 'consent' : '' });
   });
 }
 
 export function signedIn() { return !!saved(); }
+
+let pickerLoad = null;
+function loadPicker() {
+  return pickerLoad ||= new Promise((resolve, reject) => {
+    const fail = () => { pickerLoad = null; reject(new Error('Google 파일 선택 창을 불러오지 못했어요')); };
+    const go = () => window.gapi.load('picker', { callback: resolve, onerror: fail });
+    if (window.gapi) return go();
+    const s = document.createElement('script');
+    s.src = 'https://apis.google.com/js/api.js';
+    s.onload = go; s.onerror = fail;
+    document.head.appendChild(s);
+  });
+}
+
+// Google 파일 선택 창에서 시트 하나를 고른다. 고른 파일은 이 앱이 계속 열 수 있게 된다(drive.file).
+// apiKey: Picker API를 켠 브라우저 API 키, appId: Cloud 프로젝트 번호. 취소하면 null.
+export async function pickSheet({ apiKey, appId }) {
+  const token = await getToken();
+  await loadPicker();
+  const P = google.picker;
+  return new Promise(resolve => {
+    new P.PickerBuilder()
+      .addView(P.ViewId.SPREADSHEETS)
+      .setOAuthToken(token).setDeveloperKey(apiKey).setAppId(appId)
+      .setTitle('가계부 시트 고르기')
+      .setCallback(d => {
+        const a = d[P.Response.ACTION];
+        if (a === P.Action.PICKED) {
+          const doc = d[P.Response.DOCUMENTS][0];
+          resolve({ id: doc[P.Document.ID], name: doc[P.Document.NAME] });
+        } else if (a === P.Action.CANCEL) resolve(null);
+      })
+      .build().setVisible(true);
+  });
+}
 
 let notice = null;
 // 재시도 중이라는 알림을 받을 곳(화면). 한 곳만 등록한다.
@@ -69,7 +115,9 @@ async function call(url, init = {}, label = '시트 요청') {
       { label, onRetry: e => notice?.(e) });
     if (res.status === 401 && !reauthed) { reauthed = true; force = true; continue; }
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(`${label} 실패: Sheets ${res.status}: ${body?.error?.message || ''}`);
+    // drive.file 권한이라 파일 선택 창에서 고르지 않은 시트는 404(또는 403)가 난다.
+    const hint = res.status === 404 || res.status === 403 ? ' — 이 시트를 열 권한이 없어요. 설정 → 연도별 시트에서 "파일 고르기"로 골라 주세요.' : '';
+    if (!res.ok) throw new Error(`${label} 실패: Sheets ${res.status}: ${body?.error?.message || ''}${hint}`);
     return body;
   }
 }

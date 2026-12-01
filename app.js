@@ -12,7 +12,7 @@ import { subsOf, fixSub, subSpend, canon, NO_SUB } from './src/subcat.js';
 import { planRecat, verifyRecat } from './src/recat.js';
 import { evalAmount, nextJ } from './src/calc.js';
 import { REAL_SHEET, REAL_RANGE, DEFAULT_REAL, parseReal, realValues, inventory, realMonth } from './src/real.js';
-import { initGoogle, getToken, signedIn, sheets, onRetryNotice, uploadReceiptToDrive, renameDriveFile } from './src/google.js';
+import { initGoogle, getToken, signedIn, pickSheet, sheets, onRetryNotice, uploadReceiptToDrive, renameDriveFile } from './src/google.js';
 import { IS_RANGE, parseStatement, visible } from './src/statement.js';
 import { BUDGET_SHEET, BUDGET_RANGE, DEFAULT_BUDGET, parseBudget, budgetValues, budgetMonth, catDaily, variableCum, budgetAsOf, defaultDay } from './src/budget.js';
 import { vsLastMonth, trendPaths } from './src/trend.js';
@@ -874,7 +874,7 @@ async function saveList() {
 
 function settingsView() {
   const years = Object.keys(S.years).sort().map(y => `<div class="li"><span class="g"><span>${y}년</span><span class="sm mut">${esc(S.years[y])}</span></span>
-    <button class="btn s" data-act="delYear" data-y="${y}">삭제</button></div>`).join('') || '<p class="sm mut">연결된 시트가 없어요.</p>';
+    <button class="btn s" data-act="pickYear" data-y="${y}">다시 고르기</button><button class="btn s" data-act="delYear" data-y="${y}">삭제</button></div>`).join('') || '<p class="sm mut">연결된 시트가 없어요.</p>';
   return `<div class="bar"><button class="ib" data-act="back" aria-label="뒤로">‹</button><span class="t">설정</span></div><div class="pad">
     ${GOOGLE_CLIENT_ID ? '' : '<div class="msg err">config.js에 Google OAuth 클라이언트 ID가 없어요. README를 참고해 넣어 주세요.</div>'}
     <h2>Google 계정</h2>
@@ -887,10 +887,13 @@ function settingsView() {
     <p class="sm mut">비워 두면 Claude 앱에서 읽힌 답을 붙여넣어요. 넣으면 사진만 찍어도 바로 읽어요(사용량만큼 과금). 이 휴대폰 브라우저에만 저장돼요.</p>
     <input type="password" id="apiKey" value="${esc(S.apiKey)}" placeholder="sk-ant-..." autocomplete="off">
     <h2>연도별 시트</h2>
-    <p class="sm mut">개발·확인 중에는 원본이 아닌 <b>사본</b>을 연결하세요.</p>
+    <p class="sm mut">개발·확인 중에는 원본이 아닌 <b>사본</b>을 연결하세요. 앱은 여기서 <b>고른 파일만</b> 열 수 있어요. 한 번 고른 파일은 다른 기기에서는 URL만 넣어도 돼요.</p>
     <div class="list" style="margin-top:0">${years}</div>
-    <div class="row" style="margin-top:8px"><input id="newYear" inputmode="numeric" placeholder="2026" style="flex:0 0 80px"><input id="newSheet" placeholder="시트 URL 또는 ID"></div>
-    <button class="btn s" data-act="addYear" style="margin-top:8px">+ 연도 추가</button>
+    <div class="row" style="margin-top:8px"><input id="newYear" inputmode="numeric" placeholder="2026" style="flex:0 0 80px"><input id="newSheet" placeholder="시트 URL 또는 ID (이미 고른 파일)"></div>
+    <div class="row" style="margin-top:8px"><button class="btn s" data-act="pickYear">파일 고르기</button><button class="btn s" data-act="addYear">+ URL로 추가</button></div>
+    <h2>Google API 키 (파일 고르기용)</h2>
+    <p class="sm mut">Google Cloud에서 Picker API를 켠 브라우저 키. 이 기기 브라우저에만 저장돼요.</p>
+    <input type="password" id="pickerKey" value="${esc(S.pickerKey)}" placeholder="AIza..." autocomplete="off">
     <h2>결제수단 (시트 계정명, 한 줄에 하나)</h2>
     <textarea id="pays">${esc(S.pays.join('\n'))}</textarea>
     <div style="margin:16px 0"><button class="btn p" data-act="saveSettings" style="width:100%">저장</button></div>
@@ -1461,6 +1464,17 @@ $app.addEventListener('click', async e => {
   else if (act === 'addYear') {
     const y = int(document.getElementById('newYear').value), id = sheetId(document.getElementById('newSheet').value);
     if (y >= 2000 && id) { S.years[y] = id; keep('ledger.settings', S); U.rows = {}; U.is = {}; render(); }
+  } else if (act === 'pickYear') {
+    // 고른 파일만 앱이 열 수 있다(drive.file). 연도는 그 줄의 연도, 없으면 입력칸.
+    const y = int(t.dataset.y || document.getElementById('newYear').value);
+    const apiKey = (document.getElementById('pickerKey')?.value || S.pickerKey || '').trim();
+    if (y < 2000) { alert('연도를 먼저 넣어 주세요.'); return; }
+    if (!apiKey) { alert('아래 "Google API 키 (파일 고르기용)"를 먼저 넣어 주세요.'); return; }
+    try {
+      const f = await pickSheet({ apiKey, appId: GOOGLE_CLIENT_ID.split('-')[0] });
+      if (!f) return;
+      S.pickerKey = apiKey; S.years[y] = f.id; keep('ledger.settings', S); U.rows = {}; U.is = {}; render();
+    } catch (err) { alert(err.message); }
   } else if (act === 'delYear') { delete S.years[t.dataset.y]; keep('ledger.settings', S); render(); }
   else if (act === 'saveSettings') {
     // + 연도 추가를 안 누르고 저장해도 입력한 시트를 연결한다.
@@ -1468,6 +1482,7 @@ $app.addEventListener('click', async e => {
     if (y >= 2000 && id) { S.years[y] = id; U.rows = {}; U.is = {}; }
     S.geminiKey = document.getElementById('geminiKey').value.trim();
     S.apiKey = document.getElementById('apiKey').value.trim();
+    S.pickerKey = document.getElementById('pickerKey').value.trim();
     S.pays = document.getElementById('pays').value.split('\n').map(s => s.trim()).filter(Boolean);
     keep('ledger.settings', S);
     if (U.draft) { U.screen = 'confirm'; U.error = ''; render(); } else showCalendar(true);
